@@ -12,6 +12,7 @@ use winit::{
     application::ApplicationHandler,
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{Key, NamedKey},
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
     window::{Window, WindowId},
 };
@@ -32,6 +33,15 @@ struct Surface {
     window: Window,
 }
 impl WebViewDelegate for Surface {
+    fn notify_url_changed(&self, _: WebView, url: Url) {
+        let origin = if url.scheme() == "file" {
+            "Engine check".to_owned()
+        } else {
+            url.origin().ascii_serialization()
+        };
+        self.window.set_title(&format!("Carbon — {origin}"));
+    }
+
     fn notify_new_frame_ready(&self, _: WebView) {
         self.window.request_redraw();
     }
@@ -94,6 +104,35 @@ impl ApplicationHandler<()> for Browser {
         let Some(tab) = &mut self.tab else { return };
         let view = &tab.view;
         match event {
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && !event.repeat =>
+            {
+                match event.logical_key {
+                    Key::Named(NamedKey::F5) => view.reload(),
+                    Key::Named(NamedKey::F6) => view.load(self.home.clone()),
+                    Key::Named(NamedKey::F7) => {
+                        view.go_back(1);
+                    }
+                    Key::Named(NamedKey::F8) => {
+                        view.go_forward(1);
+                    }
+                    _ => {}
+                }
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Back,
+                state: ElementState::Pressed,
+                ..
+            } => {
+                view.go_back(1);
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Forward,
+                state: ElementState::Pressed,
+                ..
+            } => {
+                view.go_forward(1);
+            }
             WindowEvent::CloseRequested => {
                 self.tab.take();
                 events.exit();
