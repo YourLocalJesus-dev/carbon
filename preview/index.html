@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carbon · Engine check</title>
+<style>
+body {background:#101917;color:#eef6ee;font:18px/1.55 "Segoe UI",sans-serif;margin:0}
+main {max-width:660px;margin:10vh auto;padding:0 7vw}
+header {color:#90dfbb;letter-spacing:.16em;font-size:14px;font-weight:600}
+h1 {font-size:clamp(36px,6vw,64px);line-height:1.08;letter-spacing:-.04em;margin:36px 0 20px}
+p {color:#c3d2cc}
+button,a {display:inline-block;padding:12px 18px;border-radius:8px;font:inherit;font-weight:600;margin:6px 12px 6px 0}
+button {background:#a5ebca;color:#101917;border:0;cursor:pointer}
+a {color:#a5ebca}
+footer {border-top:1px solid #40504a;margin-top:38px;padding-top:18px;font-size:15px;color:#a7bab2}
+</style>
+<main>
+<header>CARBON &nbsp; / &nbsp; PHASE 02</header>
+<h1>Try the browser engine.</h1>
+<p>This page lives on your computer. Click the button to test JavaScript, then open a live website to check your connection.</p>
+<button id="check">Test JavaScript</button>
+<a href="https://example.com/">Open Example Domain &#8599;</a>
+<p id="result" aria-live="polite">Waiting for JavaScript…</p>
+<footer>Servo preview · Use public test pages only. Skip logins and personal data.</footer>
+</main>
+<script>
+const result = document.getElementById('result');
+result.textContent = 'JavaScript is running.';
+let count = 0;
+document.getElementById('check').onclick = () => {
+  result.textContent = 'Click received. Total clicks: ' + (++count);
+};
+</script>
+</html>

@@ -1,0 +1,13 @@
+$root = (Resolve-Path "$PSScriptRoot\..\.local").Path
+$env:CARGO_HOME = "$root\cargo"
+$env:RUSTUP_HOME = "$root\rustup"
+$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
+$vc = "$root\vs\VC\Tools\MSVC\14.44.35207"
+$sdk = "$root\sdk"
+$inc = "$sdk\Include\10.0.26100.0"
+$env:INCLUDE = "$vc\include;$vc\atlmfc\include;$inc\ucrt;$inc\um;$inc\shared;$inc\winrt;$inc\cppwinrt"
+$env:LIB = "$vc\lib\x64;$vc\atlmfc\lib\x64;$sdk\ucrt\x64;$sdk\um\x64"
+$env:LIBCLANG_PATH = "$root\pytools\clang\native"
+$env:PATH = "$root\cargo\bin;$vc\bin\Hostx64\x64;$sdk\bin\10.0.26100.0\x64;$root\pytools\cmake\data\bin;$root\pytools\Scripts;$root\pytools\bin;$env:LIBCLANG_PATH;$env:PATH"
+$env:CMAKE_GENERATOR = 'Ninja'
+$env:CARGO_BUILD_JOBS = '5'
