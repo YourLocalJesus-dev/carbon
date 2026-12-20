@@ -19,9 +19,16 @@ pub fn destination(input: &str) -> Result<Url, &'static str> {
     } else if !host.contains(char::is_whitespace)
         && (host.contains('.')
             || host.starts_with('[')
-            || host.split(':').next() == Some("localhost"))
+            || host.split(':').next().is_some_and(|h| h.eq_ignore_ascii_case("localhost")))
     {
-        Url::parse(&format!("https://{text}"))
+        Url::parse(&format!("https://{text}")).map(|mut u| {
+            if matches!(u.host(), Some(url::Host::Domain("localhost")))
+                || matches!(u.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+                || matches!(u.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback()) {
+                let _ = u.set_scheme("http");
+            }
+            u
+        })
     } else {
         let mut url = Url::parse("https://duckduckgo.com/").unwrap();
         url.query_pairs_mut().append_pair("q", text);
@@ -117,6 +124,14 @@ mod tests {
         ] {
             assert!(destination(bad).is_err());
         }
+    }
+    #[test]
+    fn local_development_addresses() {
+        for name in ["LOCALHOST:5173", "127.0.0.1:8000", "[::1]:8080"] {
+            assert_eq!(destination(name).unwrap().scheme(), "http");
+        }
+        assert_eq!(destination("https://localhost:8443").unwrap().scheme(), "https");
+        assert_eq!(destination("localhost.example.org").unwrap().scheme(), "https");
     }
     #[test]
     fn query() {
