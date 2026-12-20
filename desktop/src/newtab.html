@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New tab</title>
+<style>
+:root{color-scheme:dark;font:15px "Segoe UI",sans-serif;color:#f7fffd;background:#103040}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:linear-gradient(#081e34,#356273 65%,#112934)}
+canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+header,main,footer{position:relative}
+header,footer{display:flex;justify-content:space-between;align-items:center;padding:24px 32px;font-size:14px;font-weight:500;text-shadow:0 1px 6px #102331}
+header strong{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600;letter-spacing:-.6px}
+main{margin:auto;width:min(600px,90%);text-align:center;padding:10px 0 6vh}
+time{display:block;font:300 clamp(64px,13vh,116px)/1 "Segoe UI Light","Segoe UI",sans-serif;letter-spacing:-.035em;font-variant-numeric:tabular-nums;text-shadow:0 3px 28px #05283b55}
+#day{margin:10px 0 36px;font-weight:500;letter-spacing:.04em;text-shadow:0 1px 5px #173541}
+form,a span{background:linear-gradient(158deg,#ffffff40,#b9ebf014 56%,#ffffff24),#0c253d88;border:1px solid #defaff66;border-top-color:#ffffffae;box-shadow:inset 0 1px 2px #fff2,0 8px 30px #041a2d26;backdrop-filter:blur(20px)}
+form{display:flex;align-items:center;padding:8px 9px 8px 22px;gap:14px;border-radius:34px}
+form:focus-within,a:focus-visible span{outline:2px solid #b1ffed;outline-offset:3px}
+input{min-width:0;flex:1;background:transparent;color:white;font:16px "Segoe UI";border:0;outline:none}
+input::placeholder{color:#ecf7fb}
+button{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;color:#123237;background:#bbf8e9;cursor:pointer}
+svg{display:block}
+nav{margin-top:32px;display:flex;justify-content:center;gap:clamp(12px,4vw,42px)}
+a{font-size:13px;text-decoration:none;color:white;font-weight:600;text-shadow:0 1px 5px #061928,0 1px 12px #061928}
+a span{width:54px;height:54px;margin:0 auto 9px;display:grid;place-items:center;border-radius:18px;font:600 21px "Segoe UI";transition:transform .18s,background-color .18s}
+a:hover span{transform:translateY(-3px);background-color:#153747cc}
+button:hover{background:white}
+footer{color:#d1e5ea;font-size:12px}
+kbd{font:inherit;border:1px solid #d7f8ff55;padding:3px 7px;border-radius:6px;margin-right:6px}
+@media(max-height:480px){header,footer{display:none}main{padding:24px 0}#day,nav{margin:14px 0}}
+@media(prefers-reduced-motion:reduce){a span{transition:none}a:hover span{transform:none}}
+@media(forced-colors:active){canvas{display:none}a span,form{border:1px solid CanvasText}}
+</style>
+<canvas id="sky" aria-hidden="true"></canvas>
+<header><strong><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><path fill="none" stroke="#a5f3df" stroke-width="5" stroke-linecap="round" d="M24 8a11 11 0 1 0 0 14"/><circle fill="white" cx="21" cy="15" r="3"/></svg>Carbon</strong><div id="today"></div></header>
+<main>
+<time id="clock"></time><div id="day"></div>
+<form action="https://duckduckgo.com/" method="get" role="search">
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#e8fffb" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input name="q" required autocomplete="off" placeholder="Search DuckDuckGo" aria-label="Search DuckDuckGo">
+<button aria-label="Search"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+</form>
+<nav aria-label="Shortcuts">
+<a href="https://www.wikipedia.org/"><span style="font:28px Georgia">W</span>Wikipedia</a>
+<a href="https://github.com/"><span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg></span>GitHub</a>
+<a href="https://www.youtube.com/"><span><svg height="22" width="30" viewBox="0 0 30 22"><rect width="30" height="22" rx="7" fill="#ff5054"/><path fill="white" d="M12 6v10l9-5z"/></svg></span>YouTube</a>
+<a href="https://servo.org/"><span><svg width="29" height="29" viewBox="0 0 30 30" fill="none" stroke="#a5f3df" stroke-width="2.5"><circle cx="15" cy="15" r="12"/><path d="M4 16q5-11 11 0t11 0"/></svg></span>Servo</a>
+</nav>
+</main>
+<footer><span>Twilight Sound</span><span><kbd>Ctrl + L</kbd> Address bar</span></footer>
+<script>
+function clock(){
+ const now=new Date(),pad=v=>String(v).padStart(2,"0");
+ document.getElementById("clock").textContent=pad(now.getHours())+":"+pad(now.getMinutes());
+ document.getElementById("day").textContent=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][now.getDay()];
+ document.getElementById("today").textContent=["January","February","March","April","May","June","July","August","September","October","November","December"][now.getMonth()]+" "+now.getDate()+", "+now.getFullYear();
+ setTimeout(clock,60000-now.getSeconds()*1000);
+}
+clock();
+// Paint once. The browser scales the still landscape as the window changes.
+const canvas=document.getElementById("sky"),c=canvas.getContext("2d");
+canvas.width=1800;canvas.height=1100;
+let seed=72;
+function random(){seed=seed*16807%2147483647;return seed/2147483647}
+function gradient(y,end,stops){
+ const g=c.createLinearGradient(0,y,0,end);stops.forEach(([p,s])=>g.addColorStop(p,s));c.fillStyle=g;c.fillRect(0,y,1800,end-y)
+}
+gradient(0,800,[[0,"#091d34"],[.45,"#24556a"],[.79,"#76b4b8"],[1,"#f3c89f"]]);
+let g=c.createRadialGradient(1440,517,25,1440,517,590);
+g.addColorStop(0,"#ffe0ac");g.addColorStop(.34,"#feb39080");g.addColorStop(1,"#f49c8400");c.fillStyle=g;c.fillRect(0,0,1800,800);
+for(let i=0;i<380;i++){c.fillStyle="rgba(224,248,255,"+random()*.7+")";c.beginPath();c.arc(random()*1800,random()*410,random()*1.6,0,7);c.fill()}
+c.fillStyle="#fff2ce";c.beginPath();c.arc(1440,494,44,0,7);c.fill();
+function ridge(points,color,rough,trees){
+ const heights=[];
+ function segment(x,y,b,z,a){
+  if(b-x<2){heights[x]=y;return}
+  const m=(x+b)>>1,t=(y+z)/2+(random()-.5)*a;
+  segment(x,y,m,t,a*.6);segment(m,t,b,z,a*.6)
+ }
+ for(let i=1;i<points.length;i++){segment(...points[i-1],...points[i],rough)}
+ c.fillStyle=color;c.beginPath();c.moveTo(0,820);
+ heights.forEach((v,x)=>c.lineTo(x,v));c.lineTo(1800,820);c.fill();
+ if(trees)for(let x=0;x<1800;x+=3){
+  let y=heights[x],h=Math.max(0,(790-y)*trees*(.15+random()));
+  c.beginPath();c.moveTo(x,y-h);c.lineTo(x-h*.16,y+4);c.lineTo(x+h*.16,y+4);c.fill()
+ }
+}
+ridge([[0,510],[230,440],[580,650],[1000,725],[1200,660],[1370,700],[1630,480],[1800,550]],"#547986",90,0);
+ridge([[0,400],[170,525],[350,510],[790,730],[1200,762],[1530,664],[1800,490]],"#325969",57,0);
+ridge([[0,515],[230,675],[395,670],[720,763],[1320,790],[1510,720],[1800,630]],"#1c4254",42,.085);
+ridge([[0,645],[280,735],[460,794],[1250,808],[1590,771],[1800,685]],"#0c2d40",24,.33);
+gradient(790,1100,[[0,"#72a3aa"],[1,"#0a253a"]]);
+// One mirrored copy, avoiding a canvas readback for each ripple.
+c.save();
+c.globalAlpha=.66;
+c.translate(0,1580);c.scale(1,-1);
+c.drawImage(canvas,0,480,1800,310,0,480,1800,310);
+c.restore();
+for(let i=0;i<2000;i++){let x=random()*1800,y=790+random()*310;c.fillStyle=Math.abs(x-1440)<(40+110*random())?"#ffdcac80":"#a3ddd920";c.fillRect(x,y,3+random()*34,random()*2)}
+gradient(790,1100,[[0,"#08192800"],[1,"#05182bd9"]]);
+</script>
+</html>

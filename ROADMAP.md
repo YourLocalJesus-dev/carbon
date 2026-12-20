@@ -1,6 +1,6 @@
 # Carbon development roadmap
 
-Build the browser application in Rust. Prefer Servo as an embedded engine, subject to the Windows trial. Keep an explicit record of non-Rust dependencies and review licensing, update cadence, isolation and resource costs before distribution.
+Phases 1 through 3 are implemented on this Windows PC. Phase 4 adds native glass-inspired controls, a collapsible sidebar and an illustrated start page. Carbon embeds Servo 0.9.0 in its own Rust window. See the [run instructions and motion test](README.md). Review licensing, update cadence, isolation and resource costs before distribution.
 
 | Phase | Work | Exit test |
 |---|---|---|
@@ -15,4 +15,6 @@ Build the browser application in Rust. Prefer Servo as an embedded engine, subje
 | 9. Release readiness | Validate sandbox, origin boundaries, certificate handling, accessibility, crash recovery and dependency updates | Resolve release blockers and rehearse an engine security update |
 | 10. Windows release | Sign packages, ship notices and verify update and recovery paths | Install, upgrade and uninstall on a clean Windows machine |
 
-Phase 1 is a development tool. Phase 3 is the first graphical product milestone. Use engine-provided history and navigation events once embedded. Do not duplicate the terminal history stack in the graphical browser. If the engine trial fails, record the exact gaps and revisit the engine choice before designing the interface.
+Phase 1 remains a separate terminal tool. Phase 3 uses Servo's per-tab navigation history. The local History menu stores a separate list of recent visits across tabs.
+
+Phase 4 checks cover active-tab rendering at 100% and 150% scale, including the high-contrast paint path. Full keyboard and high-contrast walkthroughs on both display scales remain open. The early Phase 8 work enables WebGL 2 and GStreamer. Follow up on MediaSource, YouTube playback and missing images on TechFoundry.

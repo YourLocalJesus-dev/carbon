@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Carbon motion check</title>
+<style>
+body {margin:8vh 10vw;min-height:350vh;background:#102d32;color:white;font:24px "Segoe UI"}
+output {position:fixed;top:12px;right:24px}
+#dot {background:aquamarine;width:54px;height:54px;border-radius:50%}
+section {margin-top:80vh}
+</style>
+<h1>Motion check</h1><p>Wait for the dot to finish moving, then scroll down.</p>
+<div id="dot"></div><output id="motion-status">Loading libraries</output>
+<video muted autoplay loop width="320" src="check.webm"></video><section>Second section</section><section>Third section</section>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
+<script>
+const readout = document.querySelector("output")
+const gl=document.createElement("canvas").getContext("webgl2")
+let pixel=new Uint8Array(4)
+if(gl){
+ gl.clearColor(1,0,0,1)
+ gl.clear(gl.COLOR_BUFFER_BIT)
+ gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
+}
+let frames=0, done=false, wheel=0
+window.addEventListener("wheel",e=>wheel=e.deltaY)
+const lenis = new Lenis()
+gsap.ticker.add(time=>{
+  lenis.raf(time*1000)
+  readout.textContent = (done?"Completed":"Moving")+" · GL red "+pixel[0]+" · frames "+(++frames)+" · wheel "+wheel+" · scroll "+Math.round(scrollY)
+})
+gsap.to("#dot",{x:"55vw",duration:2,onComplete(){done=true}})
+</script>
