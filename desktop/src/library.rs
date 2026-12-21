@@ -1,7 +1,36 @@
 use std::{fs, io, path::PathBuf};
 use url::Url;
 
+// Never accept a path. Prefixing the directory also avoids Windows device names.
+fn profile_folder(name: &str) -> io::Result<String> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Use 1–32 letters, digits, - or _ for CARBON_PROFILE.",
+        ));
+    }
+    Ok(format!("profile-{}", name.to_ascii_lowercase()))
+}
+
+pub fn profile(root: PathBuf) -> io::Result<PathBuf> {
+    match std::env::var_os("CARBON_PROFILE") {
+        None => Ok(root),
+        Some(name) => Ok(root
+            .join("profiles")
+            .join(profile_folder(name.to_str().unwrap_or(""))?)),
+    }
+}
+
+#[cfg(test)]
 pub fn destination(input: &str) -> Result<Url, &'static str> {
+    resolve(input, "https://duckduckgo.com/")
+}
+pub fn resolve(input: &str, engine: &str) -> Result<Url, &'static str> {
     let text = input.trim();
     if text.is_empty() {
         return Err("Enter a website or some words to search for.");
@@ -19,18 +48,23 @@ pub fn destination(input: &str) -> Result<Url, &'static str> {
     } else if !host.contains(char::is_whitespace)
         && (host.contains('.')
             || host.starts_with('[')
-            || host.split(':').next().is_some_and(|h| h.eq_ignore_ascii_case("localhost")))
+            || host
+                .split(':')
+                .next()
+                .is_some_and(|h| h.eq_ignore_ascii_case("localhost")))
     {
-        Url::parse(&format!("https://{text}")).map(|mut u| {
+        Url::parse(&format!("http://{text}")).and_then(|u| {
             if matches!(u.host(), Some(url::Host::Domain("localhost")))
                 || matches!(u.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
-                || matches!(u.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback()) {
-                let _ = u.set_scheme("http");
+                || matches!(u.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback())
+            {
+                Ok(u)
+            } else {
+                Url::parse(&format!("https://{text}"))
             }
-            u
         })
     } else {
-        let mut url = Url::parse("https://duckduckgo.com/").unwrap();
+        let mut url = Url::parse(engine).unwrap();
         url.query_pairs_mut().append_pair("q", text);
         return Ok(url);
     }
@@ -104,6 +138,33 @@ impl Library {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn separate_profiles() {
+        for bad in ["", "../old", "C:/", "a.b", " work", "a:b"] {
+            assert!(super::profile_folder(bad).is_err());
+        }
+        assert_eq!(super::profile_folder("Work").unwrap(), "profile-work");
+        let root = std::env::temp_dir().join(format!("CarbonProfileTest-{}", std::process::id()));
+        let work = root.join(super::profile_folder("work").unwrap());
+        std::fs::create_dir_all(&work).unwrap();
+        let path = work.join("history.txt");
+        let mut visits = super::Library::open(path.clone()).unwrap();
+        visits
+            .visit(super::Url::parse("https://example.org/").unwrap())
+            .unwrap();
+        assert!(
+            super::Library::open(root.join("history.txt"))
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        assert_eq!(super::Library::open(path.clone()).unwrap().items.len(), 1);
+        visits.clear().unwrap();
+        assert!(super::Library::open(path.clone()).unwrap().items.is_empty());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(work).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
     use super::*;
     #[test]
     fn addresses() {
@@ -127,11 +188,19 @@ mod tests {
     }
     #[test]
     fn local_development_addresses() {
+        assert_eq!(destination("localhost:443").unwrap().port(), Some(443));
+        assert_eq!(destination("example.org:80").unwrap().port(), Some(80));
         for name in ["LOCALHOST:5173", "127.0.0.1:8000", "[::1]:8080"] {
             assert_eq!(destination(name).unwrap().scheme(), "http");
         }
-        assert_eq!(destination("https://localhost:8443").unwrap().scheme(), "https");
-        assert_eq!(destination("localhost.example.org").unwrap().scheme(), "https");
+        assert_eq!(
+            destination("https://localhost:8443").unwrap().scheme(),
+            "https"
+        );
+        assert_eq!(
+            destination("localhost.example.org").unwrap().scheme(),
+            "https"
+        );
     }
     #[test]
     fn query() {

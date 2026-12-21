@@ -1,0 +1,32 @@
+Carbon Compatibility for Windows x64
+Unsigned local preview
+
+Extract the whole ZIP to a writable folder. Open carbon-compat.exe.
+This preview uses Microsoft's installed Edge WebView2 Runtime.
+If it is missing, get the Evergreen Runtime from Microsoft.
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+Use Ctrl + L for an address or search, Ctrl + T for a new tab and
+Ctrl + comma for Settings. F12 opens the docked Carbon tools.
+Only enter Console code you understand. It runs on the active page.
+
+Read carbon://terms and carbon://privacy before browsing.
+This is development software. Avoid sensitive logins.
+
+The app uses the same personal profile as the source launcher.
+Close other Carbon Compatibility windows first. A portable executable
+still saves browsing data in %LOCALAPPDATA%\CarbonCompatibility.
+To use a separate profile, open PowerShell in the extracted folder and run
+
+$env:CARBON_PROFILE = "preview"
+.\carbon-compat.exe
+
+To update, close Carbon and extract the new preview in a different folder.
+This preview has no automatic Carbon updates. WebView2 updates separately.
+To remove the program, close Carbon and delete the extracted folder.
+Your profile and downloaded files will remain. Use the browser's Clear data
+button for the data types described in the confirmation dialog.
+Do not delete your personal profile to uninstall a preview.
+
+See THIRD-PARTY.txt for dependency notices and components.json for the
+Windows dependency list and file checksums. This build is not signed.

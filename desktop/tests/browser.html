@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Carbon browser check</title>
+<style>
+body {font: 17px system-ui; max-width: 680px; margin: 5vh auto; padding: 0 1rem}
+label, button {display:block; margin: 1rem 0}
+input, select, button {font:inherit}
+footer {margin-top:110vh}
+</style>
+<h1>Browser check</h1>
+<p>Right-click <a id="download" href="/sample.txt" download="carbon-check.txt">this file</a> or click it to download a small text file.</p>
+<p>Press Ctrl + F and search for <b>orchid</b>. Use Enter to move between matches.</p>
+<form action="/submit" method="post" enctype="multipart/form-data">
+<label>Example name <input required name="name" id="name"></label>
+<label>Colour <select name="colour" id="colour"><option>Blue</option><option>Green</option></select></label>
+<label>Test file <input id="file" type="file" name="file" required multiple></label>
+<button>Submit test</button>
+</form>
+<p>Use the sample text file. The test sends it to the local server on this computer.</p>
+<h2>Permission check</h2>
+<p>Choose Block if prompted. This page never sends notifications.</p>
+<button type="button" id="permission">Ask for notification permission</button>
+<output id="decision" aria-live="polite"></output>
+<script>
+document.querySelector('#permission').onclick = async () => {
+  const result = document.querySelector('#decision')
+  try {
+    result.textContent = 'Notification permission — ' + await Notification.requestPermission()
+  } catch {
+    result.textContent = 'Notifications unavailable'
+  }
+}
+</script>
+<footer>Second orchid</footer>
+</html>

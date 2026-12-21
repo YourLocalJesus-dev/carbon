@@ -1,0 +1,180 @@
+{
+  "baseline": {
+    "logical_cpus": 16,
+    "runs": [
+      {
+        "engine": "compat",
+        "first_page_s": 0.73,
+        "samples": [
+          {
+            "stage": "1",
+            "processes": 7,
+            "seconds": 8.27,
+            "rss_mib": 345.7,
+            "private_mib": 153.0,
+            "cpu_pct": 0.071
+          },
+          {
+            "stage": "5",
+            "processes": 11,
+            "seconds": 8.35,
+            "rss_mib": 403.3,
+            "private_mib": 277.0,
+            "cpu_pct": 0.047
+          },
+          {
+            "stage": "10",
+            "processes": 16,
+            "seconds": 8.36,
+            "rss_mib": 493.3,
+            "private_mib": 434.5,
+            "cpu_pct": 0.292
+          },
+          {
+            "stage": "10+animation",
+            "processes": 17,
+            "seconds": 8.47,
+            "rss_mib": 549.5,
+            "private_mib": 474.7,
+            "cpu_pct": 4.856
+          }
+        ]
+      },
+      {
+        "engine": "servo",
+        "first_page_s": 1.32,
+        "samples": [
+          {
+            "stage": "1",
+            "processes": 1,
+            "seconds": 8.34,
+            "rss_mib": 250.9,
+            "private_mib": 219.4,
+            "cpu_pct": 2.273
+          },
+          {
+            "stage": "5",
+            "processes": 1,
+            "seconds": 8.23,
+            "rss_mib": 283.5,
+            "private_mib": 268.9,
+            "cpu_pct": 0.071
+          },
+          {
+            "stage": "10",
+            "processes": 1,
+            "seconds": 8.12,
+            "rss_mib": 320.9,
+            "private_mib": 323.6,
+            "cpu_pct": 1.467
+          },
+          {
+            "stage": "10+animation",
+            "processes": 1,
+            "seconds": 8.16,
+            "rss_mib": 336.9,
+            "private_mib": 337.9,
+            "cpu_pct": 13.416
+          }
+        ]
+      }
+    ]
+  },
+  "updated": {
+    "logical_cpus": 16,
+    "runs": [
+      {
+        "engine": "compat",
+        "first_page_s": 1.09,
+        "samples": [
+          {
+            "stage": "1",
+            "processes": 7,
+            "seconds": 8.34,
+            "rss_mib": 337.6,
+            "private_mib": 147.3,
+            "cpu_pct": 0.187
+          },
+          {
+            "stage": "5",
+            "processes": 11,
+            "seconds": 8.38,
+            "rss_mib": 395.1,
+            "private_mib": 271.0,
+            "cpu_pct": 0.14
+          },
+          {
+            "stage": "10",
+            "processes": 16,
+            "seconds": 8.38,
+            "rss_mib": 479.4,
+            "private_mib": 427.2,
+            "cpu_pct": 0.175
+          },
+          {
+            "stage": "10+animation",
+            "processes": 17,
+            "seconds": 8.16,
+            "rss_mib": 535.3,
+            "private_mib": 470.7,
+            "cpu_pct": 6.319
+          },
+          {
+            "stage": "10 after unload",
+            "processes": 7,
+            "seconds": 8.41,
+            "rss_mib": 410.1,
+            "private_mib": 245.2,
+            "cpu_pct": 0.07
+          }
+        ]
+      },
+      {
+        "engine": "servo",
+        "first_page_s": 4.95,
+        "samples": [
+          {
+            "stage": "1",
+            "processes": 1,
+            "seconds": 8.44,
+            "rss_mib": 220.1,
+            "private_mib": 132.0,
+            "cpu_pct": 2.487
+          },
+          {
+            "stage": "5",
+            "processes": 1,
+            "seconds": 8.42,
+            "rss_mib": 251.3,
+            "private_mib": 178.7,
+            "cpu_pct": 0.012
+          },
+          {
+            "stage": "10",
+            "processes": 1,
+            "seconds": 8.4,
+            "rss_mib": 286.3,
+            "private_mib": 237.2,
+            "cpu_pct": 0.07
+          },
+          {
+            "stage": "10+animation",
+            "processes": 1,
+            "seconds": 8.41,
+            "rss_mib": 308.0,
+            "private_mib": 261.4,
+            "cpu_pct": 14.518
+          },
+          {
+            "stage": "10 after unload",
+            "processes": 1,
+            "seconds": 8.3,
+            "rss_mib": 258.9,
+            "private_mib": 164.5,
+            "cpu_pct": 0.082
+          }
+        ]
+      }
+    ]
+  }
+}

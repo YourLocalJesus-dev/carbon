@@ -1,18 +1,111 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-carbon-home>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New tab</title>
 <style>
-body { margin: 16vh auto; width: min(90%, 600px); font: 16px "Segoe UI", sans-serif; color: #202124; }
-h1 { font-weight: 500; font-size: 26px; }
-form { display:flex; gap:6px; }
-input { flex:1; min-width:0; }
-input,button { font:inherit; padding:8px; }
+*{box-sizing:border-box}
+body{margin:0;background:#385563;color:#122832;font:15px "Segoe UI",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+main{position:relative;text-align:center;width:min(89%,604px);margin:auto;padding:clamp(28px,19vh,260px) 0 26px}
+h1{display:flex;align-items:center;justify-content:center;gap:13px;margin:0 0 32px;font:600 clamp(38px,5vw,54px)/1.12 "Segoe UI",sans-serif;letter-spacing:-.052em;color:#fff;text-shadow:0 2px 14px #10283838}
+h1 svg{width:.93em;height:.93em}
+form{display:flex;align-items:center;gap:14px;padding:8px 9px 8px 21px;background:#f9fbfc;border-radius:32px;border:1px solid #d5dfe1}
+form:focus-within{outline:2px solid #084c52;outline-offset:3px}
+input{flex:1;min-width:0;border:none;color:inherit;background:none;font:16px "Segoe UI",sans-serif;outline:none}
+input::placeholder{color:#344e59;opacity:1}
+button{display:grid;place-items:center;border-radius:50%;border:0;background:#143740;color:white;width:40px;height:40px;cursor:pointer}
+button:hover{background:#0b534f}
+nav{display:flex;justify-content:center;gap:clamp(8px,1.7vw,22px);margin:25px auto}
+a{width:68px;font-size:12px;font-weight:600;text-decoration:none;color:#102934;display:flex;flex-direction:column;align-items:center;gap:8px}
+a span{background:#f6f8f9;border:1px solid #d5dfe1;width:48px;height:48px;border-radius:16px;display:grid;place-items:center}
+a:hover span{background:white}
+svg{display:block}
+:focus-visible{outline:3px solid #104b53;outline-offset:3px;border-radius:12px}
+input:focus-visible{outline:none}
+@media(max-height:540px){main{padding-top:6vh}h1{font-size:38px;margin-bottom:16px}nav{margin-top:15px}a{color:#102830;text-shadow:0 1px 3px white}}
+@media(max-height:350px){nav{margin-top:10px}a{color:white;text-shadow:0 1px 4px #021827}main{padding-top:10px}h1{font-size:28px;margin-bottom:10px}}
+@media(forced-colors:active){body,h1,a{background:Canvas;color:CanvasText;text-shadow:none}canvas{display:none}input,button,a span{border:2px solid ButtonText}form:focus-within,:focus-visible{outline:3px solid Highlight}}
 </style>
-<h1>Carbon</h1>
+<canvas width="1600" height="960" aria-hidden="true"></canvas>
+<main>
+<h1><svg viewBox="0 0 52 52" aria-hidden="true" fill="currentColor"><path d="M50 13 42 22H15l-8-9L19 3h20z" fill="#c7ede9"/><path d="M5 16 14 26l-9 10L0 30v-8z"/><path d="m7 39 8-9h27l8 9-11 10H19z"/></svg>Carbon</h1>
 <form action="https://duckduckgo.com/" method="get" role="search">
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#586d70" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
 <input name="q" type="search" aria-label="Search DuckDuckGo" placeholder="Search DuckDuckGo" required>
-<button>Search</button>
+<button aria-label="Search"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
 </form>
-<p>Press Ctrl + L to enter a website or search in the address bar.</p>
+<nav aria-label="Quick links">
+<a href="https://www.youtube.com/"><span><svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><rect x="0" y="1" width="26" height="18" rx="5" fill="#f31d28"/><path d="M10 6v8l7-4z" fill="white"/></svg></span>YouTube</a>
+<a href="https://github.com/"><span><svg width="25" height="25" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#172128"/><path fill="white" d="M6 10 6 5l5 2h4l5-2v5q4 8-5 9l1 2v5h-6v-4q-4 1-6-4 1-1 3 1t4 0q-9-2-5-9"/></svg></span>GitHub</a>
+<a href="https://mail.google.com/"><span><svg width="24" height="19" viewBox="0 0 24 19" aria-hidden="true"><path fill="#4685ef" d="M0 3h4v16H0z"/><path fill="#31a461" d="M20 3h4v16h-4z"/><path fill="#df4537" d="M0 1q1-2 4 0l8 6 8-6q3-2 4 0v5l-12 9L0 6z"/></svg></span>Gmail</a>
+<a href="https://www.wikipedia.org/"><span style="font:28px Georgia,serif;color:#172128" aria-hidden="true">W</span>Wikipedia</a>
+<a href="https://www.reddit.com/"><span><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#f54e11"/><g fill="white"><ellipse cx="13" cy="15" rx="8" ry="5.6"/><circle cx="5" cy="13" r="2.2"/><circle cx="21" cy="13" r="2.2"/><circle cx="19" cy="6" r="1.6"/></g><path d="m13 10 1-5 5 1" fill="none" stroke="white"/><g fill="#ef4c12"><circle cx="10" cy="14" r="1.4"/><circle cx="16" cy="14" r="1.4"/></g><path d="M10 17q3 2 6 0" stroke="#ef4c12" fill="none"/></svg></span>Reddit</a>
+</nav>
+</main>
+<script>
+// Paint once at a fixed resolution. No animation loop or network assets.
+(() => {
+ const c=document.querySelector('canvas').getContext('2d')
+ if(!c || matchMedia('(forced-colors: active)').matches)return
+ let seed=37
+ const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+ function wash(top,bottom,colors){
+   let g=c.createLinearGradient(0,top,0,bottom)
+   colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color))
+   c.fillStyle=g;c.fillRect(0,top,1600,bottom-top)
+ }
+ wash(0,730,['#254157','#526e82','#98b0b8','#e5d5c5','#ffc491','#f6ad85'])
+ const glow=c.createRadialGradient(1352,488,20,1352,488,365)
+ glow.addColorStop(0,'#fff2b5');glow.addColorStop(1,'rgba(255,226,164,0)')
+ c.fillStyle=glow;c.fillRect(0,0,1600,730)
+ c.fillStyle='#fffbe2';c.beginPath();c.arc(1352,488,51,0,Math.PI*2);c.fill()
+ function ridge(points,base,color,amplitude,trees=0){
+   const line=[]
+   function split(x,y,X,Y,a){
+     if(X-x<4){line.push([x,y]);return}
+     const mx=(x+X)/2,my=(y+Y)/2+(rand()-.5)*a
+     split(x,y,mx,my,a*.61);split(mx,my,X,Y,a*.61)
+   }
+   for(let i=1;i<points.length;i++)split(...points[i-1],...points[i],amplitude)
+   line.push(points[points.length-1])
+   c.fillStyle=color;c.beginPath();c.moveTo(line[0][0],base)
+   for(const [x,y] of line)c.lineTo(x,y)
+   c.lineTo(line[line.length-1][0],base);c.fill()
+   if(trees){
+     c.beginPath()
+     for(const [x,y] of line){
+       const h=(.09+rand()**3)*trees*Math.min(1,Math.max(0,(base-y)/90))
+       for(let j=0;j<6;j++){
+         const p=y+4-j*h*.127,w=h*(.123-.016*j)
+         c.moveTo(x-w,p);c.lineTo(x,p-.38*h);c.lineTo(x+w,p)
+       }
+     }
+     c.fill()
+   }
+ }
+ ridge([[0,430],[230,565],[330,532],[583,650],[851,624],[962,641],[1170,551],[1290,575],[1460,435],[1600,480]],730,'#c5aea3',53)
+ ridge([[0,476],[245,586],[365,573],[505,642],[622,619],[824,696],[1097,586],[1250,629],[1427,532],[1600,496]],730,'#898e99',54)
+ ridge([[0,393],[130,508],[281,546],[421,647],[606,670],[756,722],[980,683],[1262,610],[1428,525],[1535,565],[1600,552]],733,'#627987',45)
+ wash(665,733,['rgba(249,211,164,0)','#f5d6ac'])
+ wash(729,960,['#ffce9d','#889fab','#31536a'])
+ for(let i=0;i<850;i++){
+   let x=rand()*1600,y=rand()*225
+   c.fillStyle=Math.abs(x-1160)<rand()*200?'#fff1cf85':(rand()<.5?'#ffffff32':'#43788727')
+   c.fillRect(x,730+y,rand()*58+2,.6+rand()*1.5)
+ }
+ ridge([[0,495],[230,612],[438,691],[736,742]],748,'#405e71',35,21)
+ ridge([[908,756],[1188,672],[1310,662],[1475,578],[1600,530]],758,'#315a6b',32,32)
+ ridge([[0,565],[184,660],[320,704],[540,792]],794,'#203f53',33,55)
+ ridge([[1130,836],[1340,780],[1480,714],[1600,699]],839,'#152e43',24,70)
+ ridge([[0,683],[186,775],[387,834],[622,903],[892,961]],965,'#10283b',45,105)
+ ridge([[941,960],[1223,892],[1420,875],[1600,771]],965,'#101e2d',33,140)
+ ridge([[0,800],[156,898],[425,965]],968,'#091b2b',28,175)
+ c.strokeStyle='#37565e';c.lineWidth=2.5
+ for(const [x,y,r] of [[162,329,10],[202,302,7],[229,340,5],[128,312,5]]){
+   c.beginPath();c.moveTo(x-r,y-r*.34);c.quadraticCurveTo(x-r*.25,y-r*.35,x,y+r*.22)
+   c.quadraticCurveTo(x+r*.32,y-r*.52,x+r,y-r*.51);c.stroke()
+ }
+})()
+</script>
 </html>
