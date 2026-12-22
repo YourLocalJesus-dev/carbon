@@ -78,20 +78,20 @@ kbd{font:13px Consolas,monospace;border:1px solid var(--edge);padding:3px 6px;bo
 </section>
 <section id="page-privacy" hidden>
 <h1>Privacy policy</h1>
-<p>This notice covers the Carbon desktop preview on Windows. It describes the current software and the choices you have.</p>
+<p>This notice covers the Carbon desktop previews on Windows and Linux.</p>
 <h2>What stays on this computer</h2>
-<p>Carbon stores your preferences, bookmarks, up to 200 recent addresses and a list of open tabs with mute states for recovery. Addresses can contain search terms. These files are readable by anyone with access to your Windows account. Carbon does not sync them to a Carbon account.</p>
-<p>Compatibility uses Microsoft Edge WebView2. Its profile can also contain cookies, site storage, cached pages and permissions. Servo uses a separate profile. Work and personal profiles can share the Windows Downloads folder.</p>
+<p>Carbon stores your preferences, bookmarks, up to 200 recent addresses and a list of open tabs with mute states for recovery. Addresses can contain search terms. Anyone with access to your operating system account can read these files. Carbon does not sync them to a Carbon account.</p>
+<p>Compatibility uses Microsoft Edge WebView2 on Windows. Linux uses WebKitGTK. Their profiles can also contain cookies, site storage, cached pages and permissions. Servo uses a separate profile. Work and personal profiles can share the Downloads folder.</p>
 <h2>What leaves your computer</h2>
 <p>When you submit a search, your selected provider receives the query. Visiting a site or downloading a file sends requests to that site and services it uses. Those services can see your IP address and browser information. Their policies apply to the data you share. Microsoft and Windows may process runtime diagnostics or updates under their own settings.</p>
 <h2>Your controls</h2>
-<p>Use <kbd>Ctrl + Shift + Delete</kbd> and read the confirmation. Both browsers clear Carbon history and recently closed tabs. Compatibility also clears WebView2 browsing data, including cookies and site permissions, which may sign you out. Servo does not clear engine data with this shortcut.</p>
-<p>Open tabs, session addresses, preferences, bookmarks and downloaded files remain. Close sensitive tabs before exiting. Toggle a bookmark with <kbd>Ctrl + D</kbd>. Delete downloaded files separately in Windows.</p>
+<p>Use <kbd>Ctrl + Shift + Delete</kbd> and read the confirmation. Carbon clears history and recently closed tabs. Compatibility and Linux also request removal of engine data, including cookies, which may sign you out. Servo does not clear engine data with this shortcut.</p>
+<p>Open tabs, session addresses, preferences, bookmarks and downloaded files remain. Close sensitive tabs before exiting. Toggle a bookmark with <kbd>Ctrl + D</kbd>. Delete downloaded files separately in your file manager.</p>
 <p>Report privacy concerns to the person or project that supplied your copy. Keep personal data out of public issue reports.</p>
 </section>
 <section id="page-terms" hidden>
 <h1>Terms of use</h1>
-<p>These terms describe use of this experimental Windows build of Carbon.</p>
+<p>These terms describe use of the experimental desktop builds of Carbon.</p>
 <h2>Using Carbon</h2>
 <p>Use the browser lawfully and respect other people’s rights, website terms and access restrictions. You are responsible for the sites you visit, the content you share and the files you run.</p>
 <h2>Preview software</h2>
@@ -102,7 +102,7 @@ kbd{font:13px Consolas,monospace;border:1px solid var(--edge);padding:3px 6px;bo
 </section>
 <section id="page-about" hidden>
 <h1>About Carbon</h1>
-<p>Carbon is a Windows browser preview with a native Rust toolbar. The standard launcher uses Servo. Compatibility and Work use Microsoft Edge WebView2.</p>
+<p>Carbon has a native Rust interface. Linux uses WebKitGTK. On Windows the standard launcher uses Servo, while Compatibility and Work use Microsoft Edge WebView2.</p>
 <h2>Keyboard shortcuts</h2>
 <div class="group">
 <div class="row">Toggle Carbon DevTools <kbd>F12</kbd></div>

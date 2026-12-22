@@ -1,8 +1,39 @@
-# Carbon for Windows
+# Carbon
 
-Carbon is a Rust desktop browser with a shared native Windows interface. Choose Compatibility for everyday sites or Servo to try the independent Rust engine.
+Carbon has two Rust builds for Windows and a separate Linux preview. Choose Compatibility for everyday sites on Windows or Servo to try the independent Rust engine.
+
+## Install on Windows
+
+Close any open Carbon windows. Double-click **dist\Installer.exe** and follow the prompts. Open **Carbon Compatibility** from Start. The installer is unsigned and requires Windows 10 or later on x64 with the Microsoft Edge WebView2 Runtime. You do not need Rust to run it.
+
+The installer adds a Start menu entry for your account and offers a desktop shortcut. It shares the existing Compatibility profile. Remove it through **Settings → Apps → Installed apps**. Your bookmarks, history and other profile data stay in `%LOCALAPPDATA%\CarbonCompatibility`.
+
+**Tabs** — The plus button stays in place. The counter shows your position and total, such as **7 / 10**. Click the counter to advance or press **Ctrl + Shift + A** to search all tabs. The Windows Compatibility build sizes the incoming view before showing it, matches the new-tab background while loading and keeps the previous view visible until the switch.
+
+## Install the Linux preview
+
+On a Debian or Ubuntu desktop with WebKitGTK 4.1 packages available, save **carbon-browser_all.deb** in Downloads. Open Terminal and run
+
+~~~sh
+cd ~/Downloads
+sudo apt install ./carbon-browser_all.deb
+carbon-browser
+~~~
+
+You can also open **Carbon Browser** in the applications menu. Press **Ctrl + L** to type a website or search. Choose the search provider beside the address bar. Use **Ctrl + T**, **Ctrl + Tab**, **Ctrl + W** and **Ctrl + Shift + T** to open, switch, close and reopen tabs. **Ctrl + D** bookmarks a site, **Ctrl + H** opens history and **F12** opens WebKit Inspector.
+
+The Linux preview uses Python, GTK 3 and the system WebKitGTK engine. It shares the Windows new-tab HTML and has a scrollable tab strip. Windows profiles, extension support, the Carbon tools panel and session recovery are outside this preview. Bookmarks, search preference and up to 500 recent page addresses are stored in `$XDG_DATA_HOME/carbon/state.json` (normally `~/.local/share/carbon/state.json`). WebKit manages website data separately. Remove the package with `sudo apt remove carbon-browser`. The Linux desktop test still needs to run on Linux.
+
+## Build the installers from source
+
+The `dist` folder is generated locally and excluded from Git. To share the packages on GitHub, attach them and their matching `.sha256` files to a release.
+
+- **Windows** — Follow [Rebuild Carbon](#rebuild-carbon) to build Compatibility once and populate the Cargo cache. Install Python 3.11+ and Inno Setup 6. From the project folder in PowerShell run `.\tools\build-installer.ps1 -Compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"`. Adjust the compiler path if needed. The script builds the portable ZIP, verifies it and creates `dist\Installer.exe`.
+- **Linux** — Run `python3 tools/package-linux.py` from the project folder to create `dist/carbon-browser_all.deb`. Use `python` on Windows. To run directly on Linux, install `python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1` with apt, then run `/usr/bin/python3 linux/carbon.py`. Test on a Linux desktop with `CARBON_LINUX_GUI=1 /usr/bin/python3 linux/test_carbon.py -v`.
 
 ## Open the browser
+
+These Windows launchers use local builds from the source folder. If you installed Carbon with the wizard, use Start instead.
 
 1. Press **Windows + E**. Paste `%USERPROFILE%\Documents\ChatGPT\rustium` into the File Explorer address bar and press Enter.
 2. Pick one of the launchers below. Windows may hide the `.cmd` ending.
@@ -103,7 +134,7 @@ This run used the same local reading and animation pages as [Phase 7](#cpu-and-m
 ## Everyday controls
 
 - **Navigate** with Back, Forward, Reload, Home and Go. A disabled arrow means there is no page in that direction. Home opens the search page. The address bar accepts websites or searches with your chosen provider. Local addresses like `localhost:5173` default to HTTP. Other domains default to HTTPS.
-- **Use tabs** with New tab, Next and Close. In high contrast, brackets mark the selected tab. Up to six tabs are visible at once. Switch with the keyboard to reach the others. Closing the last tab opens a fresh one.
+- **Use tabs** with the plus button, position counter and Close. In high contrast, brackets mark the selected tab. Up to six tabs are visible at once. When the strip fills up, numbered labels follow the selected tab. Press **Ctrl + Shift + A** to find any open tab. Closing the last tab opens a fresh one.
 - **Save a page** with the star or Ctrl + D. Repeat to remove it. Bookmarks and History open menus of saved URLs.
 - **Reopen a closed page** with Ctrl + Shift + T. Carbon remembers the last 20 closed web addresses until you quit or clear history. It reloads the URL. Unsaved forms and scroll position are lost.
 

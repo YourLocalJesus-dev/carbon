@@ -217,7 +217,7 @@ fn paint_control(h: HWND, dc: HDC, id: usize) {
             let c = if down { strip } else { hover };
             rounded(dc, r, k(14), c, c);
         }
-        if tool || tab || id == SEARCH || (rail && t.wide) {
+        if tool || tab || matches!(id, SEARCH | NEXT) || (rail && t.wide) {
             let mut buf = [0u16; 256];
             let n = GetWindowTextW(h, buf.as_mut_ptr(), 256);
             let label = String::from_utf16_lossy(&buf[..n as usize]).replace("&&", "&");
@@ -235,7 +235,7 @@ fn paint_control(h: HWND, dc: HDC, id: usize) {
                     color,
                     false,
                 );
-            } else if tool || id == SEARCH {
+            } else if tool || matches!(id, SEARCH | NEXT) {
                 text(dc, font, r, &label, color, true);
             } else {
                 text(

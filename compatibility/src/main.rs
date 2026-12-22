@@ -124,6 +124,7 @@ impl Tab {
         let controller = rx.recv()?.ok_or("Could not create tab")?;
         // Only queue events here. Navigation and tab changes run after callbacks return.
         unsafe {
+            controller.SetIsVisible(false)?;
             let web = controller.CoreWebView2()?;
             let settings = web.Settings()?;
             settings.SetAreDefaultContextMenusEnabled(true)?;
@@ -132,7 +133,6 @@ impl Tab {
             controller
                 .cast::<ICoreWebView2Controller4>()?
                 .SetAllowExternalDrop(true)?;
-            controller.SetIsVisible(false)?;
             let tab = Self {
                 saved: Saved::default(),
                 cached_title: String::new(),
@@ -386,11 +386,25 @@ impl Tab {
         }
         Ok(())
     }
+    fn background(&self, rgb: u32) -> Result<()> {
+        unsafe {
+            self.controller
+                .cast::<ICoreWebView2Controller2>()?
+                .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                    A: 255,
+                    R: (rgb >> 16) as u8,
+                    G: (rgb >> 8) as u8,
+                    B: rgb as u8,
+                })?;
+        }
+        Ok(())
+    }
     fn navigate(&self, options: settings::Options, url: Option<&Url>) -> Result<()> {
         unsafe {
             if let Some(u) = url {
                 self.web.Navigate(&HSTRING::from(u.as_str()))?;
             } else {
+                self.background(options.home_background())?;
                 let html = options.home();
                 self.web.NavigateToString(&HSTRING::from(html.as_str()))?;
             }
@@ -559,6 +573,9 @@ impl Browser {
             self.leave_full()?;
         }
         // Keep live media running. Only the foreground controller needs a surface.
+        let incoming = self.tabs[index].live().unwrap();
+        incoming.resize(&self.page)?;
+        incoming.visible(true)?;
         if let Some(old) = self
             .tabs
             .get(self.active)
@@ -568,9 +585,7 @@ impl Browser {
             old.visible(false)?;
         }
         self.active = index;
-        self.tab().visible(true)?;
         self.checkpoint(false);
-        self.tab().resize(&self.page)?;
         self.bar.focus();
         self.tab().focus()?;
         self.refresh(true)
@@ -877,6 +892,10 @@ impl Browser {
                 }
                 if changed {
                     let url = t.url();
+                    // Transparent sites expect the engine's normal white backing.
+                    if url.is_some() {
+                        t.background(0xffffff)?;
+                    }
                     if !t.crashed || url.is_some() {
                         t.crashed = false;
                         let dirty = t.saved.url != url;

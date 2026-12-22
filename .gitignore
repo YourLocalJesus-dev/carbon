@@ -2,6 +2,7 @@
 /target/
 /desktop/target/
 /compatibility/target/
+/linux/target/
 __pycache__/
 *.pdb
 *.exe

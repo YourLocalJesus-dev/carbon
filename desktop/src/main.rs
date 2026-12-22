@@ -282,8 +282,8 @@ impl State {
             self.tabs[i] = Some(self.create_view(url));
         }
         self.surface.active.set(Some(self.view().id()));
-        self.view().show();
         self.view().resize(self.surface.window.inner_size());
+        self.view().show();
         self.view().set_focused(true);
         self.bar.focus();
         self.refresh(true);

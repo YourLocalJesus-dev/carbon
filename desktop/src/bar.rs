@@ -382,7 +382,7 @@ pub struct Bar {
     controls: Vec<HWND>,
     width: i32,
     pub profile_label: String,
-    last_tabs: std::cell::RefCell<Option<(i32, Vec<String>, bool)>>,
+    last_tabs: std::cell::RefCell<Option<(i32, Vec<String>, bool, usize, usize)>>,
 
     scale: f64,
     font: HFONT,
@@ -525,7 +525,7 @@ impl Bar {
                         CLEAR_DATA => "Clear browsing data  (Ctrl+Shift+Delete)",
                         STAR => "Toggle bookmark  (Ctrl+D)",
                         NEW => "New tab  (Ctrl+T)",
-                        NEXT => "Next tab  (Ctrl+Tab)",
+                        NEXT => "Next tab (Ctrl+Tab) | Search all tabs (Ctrl+Shift+A)",
                         CLOSE => "Close tab  (Ctrl+W)",
                         _ => label,
                     };
@@ -705,7 +705,9 @@ impl Bar {
             28,
         );
         self.place(self.controls[FIND], w - 49, 51, 46, 34);
-        self.place(self.controls[NEXT], w - 50, 6, 44, 32);
+        self.place(self.controls[NEXT], w - 96, 6, 90, 32);
+        let plus = if hc { 82 } else { 36 };
+        self.place(self.controls[NEW], w - 100 - plus, 6, plus, 32);
         for (id, x, width) in [
             (FIND_LABEL, rail + 15, 40),
             (TERM, rail + 57, w - rail - 304),
@@ -843,8 +845,11 @@ impl Bar {
             ) == IDYES
         }
     }
+    fn strip_width(&self) -> i32 {
+        self.width - self.rail - if self.contrast { 194 } else { 148 }
+    }
     fn capacity(&self) -> usize {
-        ((self.width - self.rail - 150) / 138).clamp(1, 6) as usize
+        (self.strip_width() / 138).clamp(1, 6) as usize
     }
     pub fn navigation(&self, back: bool, forward: bool) {
         unsafe {
@@ -861,12 +866,12 @@ impl Bar {
         saved: bool,
         title: impl Fn(usize) -> String,
     ) {
-        if self.full {
+        if self.full || count == 0 {
             return;
         }
         let n = self.capacity().min(count);
         let start = active.saturating_sub(n - 1);
-        let width = ((self.width - self.rail - 150) / n as i32).clamp(80, 224);
+        let width = (self.strip_width() / n as i32).clamp(80, 224);
         let active_slot = active - start;
         let labels = (start..start + n)
             .map(|i| {
@@ -876,6 +881,11 @@ impl Bar {
                     .take(120)
                     .collect::<String>()
                     .replace('&', "&&");
+                let text = if count > n {
+                    format!("{}  {text}", i + 1)
+                } else {
+                    text
+                };
                 if self.contrast && i == active {
                     format!("[{text}]")
                 } else {
@@ -883,7 +893,7 @@ impl Bar {
                 }
             })
             .collect::<Vec<_>>();
-        let next = (width, labels, saved);
+        let next = (width, labels, saved, active, count);
         let mut style = chrome::STYLE.get();
         if style.active == TAB + active_slot && self.last_tabs.borrow().as_ref() == Some(&next) {
             return;
@@ -893,13 +903,8 @@ impl Bar {
         chrome::STYLE.set(style);
         let left = self.rail + 8;
         unsafe {
-            self.place(
-                self.controls[NEW],
-                left + width * n as i32 + 3,
-                6,
-                if self.contrast { 82 } else { 36 },
-                32,
-            );
+            let position = format!("{} / {}", active + 1, count);
+            SetWindowTextW(self.controls[NEXT], wide(&position).as_ptr());
             let close = if self.contrast { 49 } else { 26 };
             self.place(
                 self.controls[CLOSE],

@@ -44,25 +44,29 @@ impl Options {
     pub fn restore(self) -> bool {
         self.0[5] == 0
     }
+    pub fn home_background(self) -> u32 {
+        match self.0[2] {
+            1 => [0xdeefeb, 0xede9fb, 0xfbe9db, 0xe3ebfa][self.palette() as usize],
+            2 => 0x202430,
+            _ => 0x385563,
+        }
+    }
     pub fn home(self) -> String {
         let (name, endpoint) = self.engine();
         let mut html = include_str!("newtab.html")
             .replace("https://duckduckgo.com/", endpoint)
             .replace("DuckDuckGo", name);
-        let (bg, ink, accent) = match self.palette() {
-            1 => ("#ede9fb", "#302754", "#6042b0"),
-            2 => ("#fbe9db", "#572f21", "#a34422"),
-            3 => ("#e3ebfa", "#192f53", "#2d539e"),
-            _ => ("#deefeb", "#143740", "#146559"),
+        let (ink, accent) = match self.palette() {
+            1 => ("#302754", "#6042b0"),
+            2 => ("#572f21", "#a34422"),
+            3 => ("#192f53", "#2d539e"),
+            _ => ("#143740", "#146559"),
         };
         let mut style =
             format!("button{{background:{accent}}} form:focus-within{{outline-color:{accent}}}");
         if self.0[2] != 0 {
-            let (bg, ink) = if self.0[2] == 2 {
-                ("#202430", "#f6f7fb")
-            } else {
-                (bg, ink)
-            };
+            let bg = format!("#{:06x}", self.home_background());
+            let ink = if self.0[2] == 2 { "#f6f7fb" } else { ink };
             style.push_str(&format!(
                 "canvas{{display:none}}body{{background:{bg}}}h1,a{{color:{ink};text-shadow:none}}"
             ));

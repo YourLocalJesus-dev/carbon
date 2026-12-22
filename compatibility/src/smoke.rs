@@ -261,6 +261,30 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
     let mut address = String::new();
     BufReader::new(server.0.stdout.take().unwrap()).read_line(&mut address)?;
     assert!(address.starts_with("http://127.0.0.1:"));
+    for count in 2..=10 {
+        let b = app.browser.as_mut().unwrap();
+        b.event(Action::Command(NEW))?;
+        assert_eq!(b.active + 1, count);
+        assert_eq!(b.bar.input(NEXT), format!("{count} / {count}"));
+        assert_eq!(
+            b.tabs
+                .iter()
+                .filter_map(Slot::live)
+                .filter(|t| t.foreground.get())
+                .count(),
+            1
+        );
+        pump(app, 80);
+    }
+    let b = app.browser.as_mut().unwrap();
+    b.event(Action::Command(NEXT))?;
+    assert_eq!(b.active, 0);
+    b.event(Action::Command(PREVIOUS))?;
+    assert_eq!(b.active, 9);
+    for _ in 1..10 {
+        b.event(Action::Command(CLOSE))?;
+    }
+    assert_eq!(b.bar.input(NEXT), "1 / 1");
     let b = app.browser.as_mut().unwrap();
     b.event(Action::Command(SETTINGS))?;
     pump(app, 1200);
@@ -550,7 +574,13 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
     assert!(b.tab().crashed);
     assert_eq!(b.tab().saved.url, Some(media.clone()));
     b.event(Action::Command(RELOAD))?;
-    pump(app, 1200);
+    for _ in 0..100 {
+        pump(app, 100);
+        let current = app.browser.as_ref().unwrap().tab();
+        if !current.crashed && current.url().as_ref() == Some(&media) {
+            break;
+        }
+    }
     let b = app.browser.as_mut().unwrap();
     assert_eq!(b.tab().url(), Some(media.clone()));
     assert!(!b.tab().crashed);
@@ -565,7 +595,12 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
     assert_eq!(previous.active, 1);
     assert_eq!(previous.tabs.len(), 2);
     b.restore(previous)?;
-    pump(app, 1200);
+    for _ in 0..100 {
+        pump(app, 100);
+        if app.browser.as_ref().unwrap().tab().url().as_ref() == Some(&media) {
+            break;
+        }
+    }
     let b = app.browser.as_mut().unwrap();
     assert!(b.tabs[0].live().is_none());
     assert_eq!(b.tab().url(), Some(media));
@@ -602,7 +637,12 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
         "[localStorage.getItem('carbonTest'),document.cookie.includes('testcookie=1')]";
     assert_eq!(inspect(b.tab(), STORED)?, r#"["yes",true]"#);
     b.clear_data()?;
-    pump(app, 2000);
+    for _ in 0..100 {
+        pump(app, 100);
+        if inspect(app.browser.as_ref().unwrap().tab(), STORED)? == "[null,false]" {
+            break;
+        }
+    }
     let b = app.browser.as_mut().unwrap();
     assert!(b.history.items.is_empty() && b.closed.is_empty());
     assert_eq!(inspect(b.tab(), STORED)?, "[null,false]");
