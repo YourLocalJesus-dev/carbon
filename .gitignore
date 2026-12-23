@@ -1,5 +1,5 @@
 /.local/
-/target/
+/core/target/
 /desktop/target/
 /compatibility/target/
 /linux/target/

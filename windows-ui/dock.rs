@@ -294,7 +294,7 @@ impl Bar {
             self.dock.ticket,
             format!(
                 "{}('{}',decodeURIComponent('{}'))",
-                include_str!("inspect.js"),
+                carbon_core::INSPECT_JS,
                 LABELS[mode - ELEMENTS],
                 escaped
             ),

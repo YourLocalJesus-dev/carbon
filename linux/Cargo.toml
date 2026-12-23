@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+carbon-core = { path = "../core" }
 gtk = "0.18"
 webkit2gtk = { version = "2.0", features = ["v2_40"] }
 url = "2.5"

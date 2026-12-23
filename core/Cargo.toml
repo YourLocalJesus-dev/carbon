@@ -1,9 +1,8 @@
 [package]
-name = "carbon"
+name = "carbon-core"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dependencies]
-scraper = { version = "0.24", default-features = false }
 url = "2.5"
