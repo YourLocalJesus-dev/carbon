@@ -21,16 +21,15 @@ use winit::{
     window::{Window, WindowId},
 };
 
+#[path = "../../windows-ui/bar.rs"]
 mod bar;
 mod controls;
 mod downloads;
-mod library;
-mod session;
-mod settings;
 use session::{Saved, Session, Snapshot};
 #[cfg(test)]
 mod smoke;
 use bar::*;
+use carbon_core::{library, session, settings};
 use library::Library;
 use servo::WebViewId;
 use winit::dpi::LogicalSize;

@@ -60,7 +60,7 @@ def notices(packages):
     entries, texts = [], []
     for p in sorted(packages, key=lambda p: (p["name"], p["version"])):
         if not p["source"]:
-            if p["name"] != "carbon-compat":
+            if p["name"] not in ("carbon-compat", "carbon-core"):
                 raise ValueError("Review new local component " + p["name"])
             continue
         folder = Path(p["manifest_path"]).parent

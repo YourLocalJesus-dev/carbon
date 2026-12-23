@@ -666,9 +666,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbon-core"
+version = "0.1.0"
+dependencies = [
+ "url",
+]
+
+[[package]]
 name = "carbon-desktop"
 version = "0.4.0"
 dependencies = [
+ "carbon-core",
  "euclid",
  "rustls",
  "servo",

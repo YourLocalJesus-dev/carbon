@@ -1,13 +1,8 @@
 //! Native Linux host. All GTK and WebKit objects stay on the GTK thread.
 mod controls;
-#[path = "../../desktop/src/library.rs"]
-mod library;
-#[path = "../../desktop/src/session.rs"]
-mod session;
-#[path = "../../desktop/src/settings.rs"]
-mod settings;
 mod smoke;
 
+use carbon_core::{library, session, settings};
 use gtk::{
     Orientation::{Horizontal, Vertical},
     gdk, gio, glib,
@@ -86,7 +81,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let test = std::env::args().nth(1).as_deref() == Some("--self-test");
     let root = if test {
         use std::os::unix::fs::DirBuilderExt;
-        let p=std::env::temp_dir().join(format!("carbon-test-{}-{}",std::process::id(),glib::monotonic_time()));
+        let p = std::env::temp_dir().join(format!(
+            "carbon-test-{}-{}",
+            std::process::id(),
+            glib::monotonic_time()
+        ));
         std::fs::DirBuilder::new().mode(0o700).create(&p)?;
         p
     } else {
@@ -402,11 +401,11 @@ impl Browser {
             }
         });
         v.connect_decide_policy(|_, p, _| {
-            if let Some(response) = p.downcast_ref::<wk::ResponsePolicyDecision>() {
-                if !response.is_mime_type_supported() {
-                    p.download();
-                    return true;
-                }
+            if let Some(response) = p.downcast_ref::<wk::ResponsePolicyDecision>()
+                && !response.is_mime_type_supported()
+            {
+                p.download();
+                return true;
             }
             false
         });

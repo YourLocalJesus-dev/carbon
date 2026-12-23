@@ -231,7 +231,7 @@ mod tests {
         let url = destination("example.org").unwrap();
         lib.toggle(url.clone()).unwrap();
         let mut lib = Library::open(p.clone()).unwrap();
-        assert_eq!(lib.items, [url.clone()]);
+        assert_eq!(lib.items, std::slice::from_ref(&url));
         lib.toggle(url.clone()).unwrap();
         assert!(lib.items.is_empty());
         lib.visit(url.clone()).unwrap();

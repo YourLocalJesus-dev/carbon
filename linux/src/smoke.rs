@@ -1,11 +1,11 @@
 //! Run with --self-test under a real GTK display, with an isolated profile.
 use super::*;
-use wk::FindControllerExt;
 use std::{
     io::{Read, Write},
     net::TcpListener,
     time::{Duration, Instant},
 };
+use wk::FindControllerExt;
 
 fn wait(name: &str, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();

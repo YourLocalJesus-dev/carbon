@@ -72,10 +72,18 @@ dependencies = [
 name = "carbon-browser"
 version = "0.5.0"
 dependencies = [
+ "carbon-core",
  "gtk",
  "serde_json",
  "url",
  "webkit2gtk",
+]
+
+[[package]]
+name = "carbon-core"
+version = "0.1.0"
+dependencies = [
+ "url",
 ]
 
 [[package]]

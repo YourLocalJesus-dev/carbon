@@ -75,7 +75,6 @@ pub struct Session {
     pub failed: bool,
 }
 impl Session {
-    #[cfg(test)]
     pub fn start(dir: &Path, accept: impl FnOnce(usize) -> bool) -> (Self, Snapshot) {
         Self::start_with_policy(dir, true, accept)
     }

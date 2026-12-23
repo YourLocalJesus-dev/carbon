@@ -46,7 +46,7 @@ impl Options {
     }
     pub fn home_background(self) -> u32 {
         match self.0[2] {
-            1 => [0xdeefeb, 0xede9fb, 0xfbe9db, 0xe3ebfa][self.palette() as usize],
+            1 => [0xdeefeb, 0xede9fb, 0xfbe9db, 0xe3ebfa][self.palette()],
             2 => 0x202430,
             _ => 0x385563,
         }

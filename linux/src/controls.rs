@@ -146,7 +146,7 @@ impl Browser {
                 b.set_label(if cfg.wide() { name } else { icon })
             }
         }
-        let accent = ["#146559", "#6042b0", "#a34422", "#2d539e"][cfg.palette() as usize];
+        let accent = ["#146559", "#6042b0", "#a34422", "#2d539e"][cfg.palette()];
         let css = gtk::CssProvider::new();
         if css
             .load_from_data(
@@ -154,14 +154,13 @@ impl Browser {
                     .as_bytes(),
             )
             .is_ok()
+            && let Some(screen) = gdk::Screen::default()
         {
-            if let Some(screen) = gdk::Screen::default() {
-                gtk::StyleContext::add_provider_for_screen(
-                    &screen,
-                    &css,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-                );
-            }
+            gtk::StyleContext::add_provider_for_screen(
+                &screen,
+                &css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
         }
     }
     pub fn fullscreen(&self, on: bool) {
@@ -211,7 +210,7 @@ impl Browser {
         let q = serde_json::to_string(self.command.text().as_str()).unwrap();
         let js = format!(
             "decodeURIComponent(({})(\"{}\",{}))",
-            include_str!("../../desktop/src/inspect.js"),
+            carbon_core::INSPECT_JS,
             mode,
             q
         );
@@ -290,14 +289,14 @@ impl Browser {
         });
         dialog.show_all();
         search.grab_focus();
-        if dialog.run() == gtk::ResponseType::Ok {
-            if let Some(r) = rows.selected_row() {
-                let i = r.index() as usize;
-                if kind == "Tabs" {
-                    self.select(i as u32)
-                } else if let Ok(u) = Url::parse(&entries[i]) {
-                    self.open(Some(u))
-                }
+        if dialog.run() == gtk::ResponseType::Ok
+            && let Some(r) = rows.selected_row()
+        {
+            let i = r.index() as usize;
+            if kind == "Tabs" {
+                self.select(i as u32)
+            } else if let Ok(u) = Url::parse(&entries[i]) {
+                self.open(Some(u))
             }
         }
         dialog.close();
@@ -404,10 +403,9 @@ impl Browser {
                             .borrow()
                             .as_ref()
                             .is_some_and(|x| !x.is_playing_audio())
+                            && let Some(view) = other.view.take()
                         {
-                            if let Some(view) = other.view.take() {
-                                other.page.remove(&view);
-                            }
+                            other.page.remove(&view);
                         }
                     }
                 }

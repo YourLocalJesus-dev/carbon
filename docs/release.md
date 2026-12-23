@@ -4,7 +4,7 @@
 
 The portable artifact targets Windows x64 with WebView2 installed. It contains the Compatibility executable, a short getting-started guide, a Windows dependency inventory and third-party notices. Keep the full extracted folder together. The executable shares profile data with the Compatibility launcher. The ZIP does not include personal files, the build toolchain, Servo or a WebView2 runtime installer.
 
-Use the [Windows build setup](../README.md#rebuild-carbon) first. With a system Rust installation, build Compatibility online once to populate Cargo's cache. Run these commands from the repository root in PowerShell with Python 3.11 or later.
+Use the [Windows build setup](../README.md#build-from-source) first. With a system Rust installation, build Compatibility online once to populate Cargo's cache. Run these commands from the repository root in PowerShell with Python 3.11 or later.
 
 ~~~powershell
 python tools/package-preview.py
@@ -20,7 +20,7 @@ The notices in the notices subdirectory come from the [webview2-rs repository](h
 
 ## Local acceptance test
 
-After the [benchmark setup](../README.md#cpu-and-memory-benchmark), run the following command. It verifies and extracts the archive, starts its executable in a new temporary profile, opens a local fixture, checks Windows accessibility names and keyboard focus, then opens and closes the native Elements panel. Leave the keyboard idle during the check.
+After the [benchmark setup](../README.md#benchmark), run the following command. It verifies and extracts the archive, starts its executable in a new temporary profile, opens a local fixture, checks Windows accessibility names and keyboard focus, then opens and closes the native Elements panel. Leave the keyboard idle during the check.
 
 ~~~powershell
 python tools/benchmark.py --preview --accessibility-only --output .local/preview-ui.json
@@ -30,7 +30,7 @@ For a manual test, extract the ZIP into a folder with spaces in its path. Follow
 
 ## Local results
 
-Both builds passed their local suites, including 12 Compatibility checks and 13 Servo checks. The extracted Compatibility preview loaded a local page on the development PC, passed the Windows accessibility and keyboard checks, and opened and closed the native dock. The [benchmark results](phase-10-results.json) cover both launchers. Only the Compatibility executable is in the ZIP.
+Both builds passed their local suites, including 12 Compatibility checks and 13 Servo checks. The extracted Compatibility preview loaded a local page on the development PC, passed the Windows accessibility and keyboard checks, and opened and closed the native dock. Only the Compatibility executable is in the ZIP.
 
 ## Before public distribution
 
