@@ -4,10 +4,12 @@ A small web browser written in Rust, with its own tabs, bookmarks, history, sess
 
 | Build | Folder | Engine | Status |
 |---|---|---|---|
-| [Carbon Native](native/README.md) | `native/` | Custom Servo fork and JavaScript engine | Windows preview, `dist/native/Installer.exe` |
+| [Carbon Native](native/README.md) | `native/` | Custom Servo fork with optional WebView2 tabs | Windows preview, `dist/native/Installer.exe` |
 | Carbon Compatibility | `compatibility/` | Microsoft Edge WebView2 (Chromium) | Recommended on Windows |
 | Carbon (Servo) | `desktop/` | [Servo](https://servo.org) 0.9.0 | Windows, experimental |
 | Carbon for Linux | `linux/` | GTK 3 and WebKitGTK 4.1 | Preview |
+
+**Carbon Native on Windows** automatically opens TechFoundry in WebView2 in regular windows. Press **Ctrl+Shift+E** to switch engines on a web page. Switching reloads the page and resets its back stack. See [WebGL and separate site storage](native/README.md#webgl-on-windows).
 
 These are development builds and have not had a security review. Avoid sensitive logins.
 

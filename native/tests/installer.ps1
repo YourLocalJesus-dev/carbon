@@ -1,4 +1,4 @@
-param([switch]$YouTube)
+param([switch]$YouTube, [switch]$TechFoundry)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = "$root\dist\native\Installer.exe"
@@ -26,6 +26,10 @@ try {
         }
     }
     "PASS installed payload and registration"
+    if ($TechFoundry) {
+        node "$PSScriptRoot\techfoundry.mjs" $exe
+        if ($LASTEXITCODE) { throw "TechFoundry rendering test failed" }
+    }
     & "$PSScriptRoot\browser.ps1" -Exe $exe -Case Start -Seconds 18
     & "$PSScriptRoot\browser.ps1" -Exe $exe -Case WebGL -Seconds 40
     if ($YouTube) {

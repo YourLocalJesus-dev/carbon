@@ -8,6 +8,14 @@ Open `dist/native/Installer.exe` on the machine where you built it. The installe
 
 The installer is unsigned and Windows may show a publisher warning. Check the SHA-256 against `Installer.exe.sha256` before sharing the file. The separate `dist/Installer.exe` installs Carbon Compatibility.
 
+## WebGL on Windows
+
+Open `https://techfoundry.in/` in a regular window. Carbon Native uses the installed Microsoft Edge WebView2 Runtime for this site and its subdomains. This is the same runtime used by Carbon Compatibility. It draws the entire page inside the native tab. The GPU and driver can affect visual results.
+
+Press **Ctrl+Shift+E** on an HTTP or HTTPS page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Links within a WebView2 page stay in WebView2. Entering a new address selects the engine again. Private windows stay on Servo. If WebView2 cannot start, the tab falls back to Servo.
+
+WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carbon Native\WebView2`. Native extensions and Servo filter lists don't run inside them. Clearing Servo data doesn't clear this folder. To reset these tabs' site data, close Carbon Native and remove only that WebView2 folder.
+
 ## Build on Windows
 
 1. Install Git, Python 3.10 or newer and Rust through rustup. Python only prepares the source and build files. The browser runs in Rust.
@@ -35,10 +43,12 @@ To produce the installer, install Inno Setup 6 and cargo-about 0.9.3, then run t
 
 ```powershell
 python -B native/installer.py
-./native/tests/installer.ps1 -YouTube
+./native/tests/installer.ps1 -YouTube -TechFoundry
 ```
 
 The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. It skips installation if Carbon Native is already installed. The watch test loads a temporary extension only in its own test profile to read the video time, dimensions and playback state. Logs and memory samples stay under `.local/native-smoke`. Consent screens, network issues and regional playback restrictions can affect the live checks.
+
+The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
 
 ## Maintaining the fork
 
