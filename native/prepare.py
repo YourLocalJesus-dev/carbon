@@ -72,6 +72,11 @@ def between(text,start,end,replacement):
 
 
 def adapt(path,text):
+    if path=="Cargo.lock":
+        deps=' "windows-sys 0.61.2",\n "winit",\n "winresource",'
+        text=replace(text,deps,' "webview2-com",\n "windows",\n'+deps)
+        anchor='[[package]]\nname = "weezl"'
+        return replace(text,anchor,(HERE/'webview.lock').read_text('utf8').strip()+'\n\n'+anchor)
     if path == SERVO:
         return replace(text, "        while self.spin_event_loop() {", """        // The final window has already saved its session. A closed media
         // process may never acknowledge shutdown. Don't keep the profile locked.
@@ -86,6 +91,10 @@ def adapt(path,text):
         return replace(text, '.get_attribute_string_value(&LocalName::from("preserveAspectRatio"))',
                        '.get_attribute_string_value_with_namespace(&ns!(), &LocalName::from("preserveAspectRatio"))')
     if path=="Cargo.toml":
+        target = "[target.'cfg(windows)'.dependencies]"
+        text=replace(text, target, target + """
+webview2-com = "=0.39.1"
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }""")
         return replace(text,'default-run = "sanderling"',
             'default-run = "carbon-native"\n\n[[bin]]\nname = "carbon-native"\npath = "src/main.rs"')
     if path=="build.rs":
@@ -231,10 +240,10 @@ def main():
     if OPENGL:
         import webgl
         stock = webgl.sources()
-        extras = ["Cargo.lock", "engine/servo-script-bindings/webidls/WebGL2RenderingContext.webidl",
+        extras = ["engine/servo-script-bindings/webidls/WebGL2RenderingContext.webidl",
                   "engine/servo-webgl", "engine/servo-canvas-traits/webgl.rs",
                   "engine/servo-script/dom/webgl", "engine/servo-paint", "engine/servo-paint-api"]
-    archive=git("archive",REV,"Cargo.toml","build.rs","src",SVG,SERVO,*extras)
+    archive=git("archive",REV,"Cargo.toml","Cargo.lock","build.rs","src",SVG,SERVO,*extras)
     stamp=SOURCE/".git/carbon-generated.json"
     previous=json.loads(stamp.read_text("utf8")) if stamp.exists() else {}
     def digest(text):
@@ -248,6 +257,8 @@ def main():
                 continue
             original=src.extractfile(entry).read().decode().replace("\r\n","\n")
             new=original if entry.name.startswith("engine/") and entry.name not in (SVG,SERVO) else adapt(entry.name,original)
+            import host
+            new=host.integrate(entry.name,new,replace)
             if OPENGL:
                 new=webgl.bridge(entry.name,new,stock)
             if new==original and entry.name not in previous:

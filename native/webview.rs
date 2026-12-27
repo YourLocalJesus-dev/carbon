@@ -1,0 +1,485 @@
+// Loaded only for explicit compatibility tabs. All COM calls run on the window STA.
+use super::{Seen, Tabs};
+use crate::window::Window;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
+use url::Url;
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::{
+        Foundation::{HWND, RECT},
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus},
+    },
+    core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR},
+};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+thread_local! {
+    static STA: bool = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+}
+
+fn parent(window: &Window) -> Option<HWND> {
+    let RawWindowHandle::Win32(raw) = window.window_handle().ok()?.as_raw() else {
+        return None;
+    };
+    Some(HWND(raw.hwnd.get() as _))
+}
+
+pub(super) fn matches(url: &Url) -> bool {
+    !crate::private::is_private()
+        && matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some_and(|h| {
+            let h = h.trim_end_matches('.');
+            h == "techfoundry.in" || h.ends_with(".techfoundry.in")
+        })
+}
+
+pub(crate) struct Page {
+    window: Rc<Window>,
+    initial: Url,
+    controller: RefCell<Option<ICoreWebView2Controller>>,
+    dirty: Cell<bool>,
+    failed: Cell<bool>,
+    loading: Cell<bool>,
+    visible: Cell<bool>,
+    full: Cell<Option<bool>>,
+    action: Cell<u32>,
+    popup: RefCell<Option<Url>>,
+    bounds: Cell<Option<(i32, i32, i32, i32)>>,
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        if let Some(c) = self.controller.get_mut().take() {
+            unsafe {
+                let _ = c.Close();
+            }
+        }
+    }
+}
+
+impl Page {
+    pub(super) fn start(window: &Rc<Window>, url: &Url) -> Option<Rc<Self>> {
+        if crate::private::is_private()
+            || !matches!(url.scheme(), "http" | "https")
+            || !STA.with(|v| *v)
+        {
+            return None;
+        }
+        let hwnd = parent(window)?;
+        let profile = crate::browser::data_folder().ok()?.join("WebView2");
+        let page = Rc::new(Self {
+            window: window.clone(),
+            initial: url.clone(),
+            controller: RefCell::default(),
+            dirty: Cell::default(),
+            failed: Cell::default(),
+            loading: Cell::new(true),
+            visible: Cell::default(),
+            full: Cell::default(),
+            action: Cell::default(),
+            popup: RefCell::default(),
+            bounds: Cell::default(),
+        });
+        let weak = Rc::downgrade(&page);
+        // Don't spin a nested message loop while winit is dispatching a tab change.
+        unsafe {
+            let created =
+                CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
+                    let Some(page) = weak.upgrade() else {
+                        return Ok(());
+                    };
+                    let Some(env) = env.filter(|_| hr.is_ok()) else {
+                        page.fail();
+                        return Ok(());
+                    };
+                    let done = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
+                        move |hr, c| {
+                            if let Some(page) = weak.upgrade() {
+                                if let Some(c) = c.filter(|_| hr.is_ok()) {
+                                    if let Err(e) = page.attach(c) {
+                                        eprintln!("Carbon WebView2: {e}");
+                                        page.fail();
+                                    }
+                                } else {
+                                    page.fail();
+                                }
+                            } else if let Some(c) = c {
+                                let _ = c.Close();
+                            }
+                            Ok(())
+                        },
+                    ));
+                    if env.CreateCoreWebView2Controller(hwnd, &done).is_err() {
+                        page.fail();
+                    }
+                    Ok(())
+                }));
+            CreateCoreWebView2EnvironmentWithOptions(
+                PCWSTR::null(),
+                &HSTRING::from(profile.as_os_str()),
+                None,
+                &created,
+            )
+            .ok()?;
+        }
+        Some(page)
+    }
+
+    fn changed(&self) {
+        self.dirty.set(true);
+        self.window.request_redraw();
+    }
+    fn fail(&self) {
+        self.failed.set(true);
+        self.changed();
+    }
+    fn web(&self) -> Option<ICoreWebView2> {
+        unsafe { self.controller.borrow().as_ref()?.CoreWebView2().ok() }
+    }
+
+    fn attach(self: &Rc<Self>, c: ICoreWebView2Controller) -> windows::core::Result<()> {
+        unsafe {
+            c.SetIsVisible(false)?;
+            let web = c.CoreWebView2()?;
+            self.controller.replace(Some(c.clone()));
+            let mut token = 0;
+            macro_rules! listen {
+                ($object:ident, $add:ident, $handler:ident, |$page:ident, $args:ident| $body:block) => {{
+                    let weak = Rc::downgrade(self);
+                    $object.$add(&$handler::create(Box::new(move |_, $args| {
+                        if let Some($page) = weak.upgrade() $body
+                        Ok(())
+                    })), &mut token)?;
+                }};
+            }
+            listen!(
+                web,
+                add_SourceChanged,
+                SourceChangedEventHandler,
+                |p, _args| {
+                    p.changed();
+                }
+            );
+            listen!(
+                web,
+                add_DocumentTitleChanged,
+                DocumentTitleChangedEventHandler,
+                |p, _args| {
+                    p.changed();
+                }
+            );
+            listen!(
+                web,
+                add_HistoryChanged,
+                HistoryChangedEventHandler,
+                |p, _args| {
+                    p.changed();
+                }
+            );
+            listen!(
+                web,
+                add_NavigationStarting,
+                NavigationStartingEventHandler,
+                |p, args| {
+                    if let Some(a) = args {
+                        let mut raw = PWSTR::null();
+                        a.Uri(&mut raw)?;
+                        if !Url::parse(&take_pwstr(raw))
+                            .is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+                        {
+                            a.SetCancel(true)?;
+                        } else {
+                            p.loading.set(true);
+                            p.changed();
+                        }
+                    }
+                }
+            );
+            listen!(
+                web,
+                add_NavigationCompleted,
+                NavigationCompletedEventHandler,
+                |p, _args| {
+                    p.loading.set(false);
+                    p.changed();
+                }
+            );
+            listen!(
+                web,
+                add_NewWindowRequested,
+                NewWindowRequestedEventHandler,
+                |p, args| {
+                    if let Some(a) = args {
+                        a.SetHandled(true)?;
+                        let mut user = BOOL::default();
+                        a.IsUserInitiated(&mut user)?;
+                        if user.as_bool() && p.visible.get() {
+                            let mut raw = PWSTR::null();
+                            a.Uri(&mut raw)?;
+                            p.popup.replace(
+                                Url::parse(&take_pwstr(raw))
+                                    .ok()
+                                    .filter(|u| matches!(u.scheme(), "http" | "https")),
+                            );
+                            p.changed();
+                        }
+                    }
+                }
+            );
+            listen!(
+                web,
+                add_PermissionRequested,
+                PermissionRequestedEventHandler,
+                |p, args| {
+                    if let Some(a) = args {
+                        if !p.visible.get()
+                            || a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()
+                                .and_then(|v| v.SetSavesInProfile(false))
+                                .is_err()
+                        {
+                            a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                        }
+                    }
+                }
+            );
+            listen!(
+                web,
+                add_ProcessFailed,
+                ProcessFailedEventHandler,
+                |p, args| {
+                    if let Some(a) = args {
+                        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+                        a.ProcessFailedKind(&mut kind)?;
+                        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                            || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                        {
+                            p.fail();
+                        }
+                    }
+                }
+            );
+            listen!(
+                web,
+                add_ContainsFullScreenElementChanged,
+                ContainsFullScreenElementChangedEventHandler,
+                |p, _args| {
+                    let mut full = BOOL::default();
+                    if let Some(w) = p.web() {
+                        w.ContainsFullScreenElement(&mut full)?;
+                        p.full.set(Some(full.as_bool()));
+                        p.changed();
+                    }
+                }
+            );
+            listen!(
+                c,
+                add_AcceleratorKeyPressed,
+                AcceleratorKeyPressedEventHandler,
+                |p, args| {
+                    if let Some(a) = args {
+                        let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+                        a.KeyEventKind(&mut kind)?;
+                        if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && GetKeyState(0x11) < 0 {
+                            let mut k = 0;
+                            a.VirtualKey(&mut k)?;
+                            let shift = GetKeyState(0x10) < 0;
+                            let command = match (k, shift) {
+                                (0x45, true) => 1,
+                                (0x4c, false) => 2,
+                                (0x54, false) => 3,
+                                (0x57, false) => 4,
+                                (9, false) => 5,
+                                (9, true) => 6,
+                                (0x44, false) => 7,
+                                (0x54, true) => 8,
+                                _ => 0,
+                            };
+                            if command != 0 {
+                                a.SetHandled(true)?;
+                                p.action.set(command);
+                                p.changed();
+                            }
+                        }
+                    }
+                }
+            );
+            web.Navigate(&HSTRING::from(self.initial.as_str()))?;
+        }
+        self.changed();
+        Ok(())
+    }
+
+    fn display(&self, show: bool, bounds: (i32, i32, i32, i32)) {
+        let Some(c) = self.controller.borrow().clone() else {
+            return;
+        };
+        unsafe {
+            if show && self.bounds.replace(Some(bounds)) != Some(bounds) {
+                let (left, top, right, bottom) = bounds;
+                let _ = c.SetBounds(RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                });
+            }
+            if self.visible.replace(show) != show {
+                let _ = c.SetIsVisible(show);
+                if let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_19>().ok()) {
+                    let _ = web.SetMemoryUsageTargetLevel(if show {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    });
+                }
+            }
+        }
+    }
+    pub(crate) fn can_go(&self, forward: bool) -> bool {
+        let Some(w) = self.web() else { return false };
+        let mut yes = BOOL::default();
+        unsafe {
+            let _ = if forward {
+                w.CanGoForward(&mut yes)
+            } else {
+                w.CanGoBack(&mut yes)
+            };
+        }
+        yes.as_bool()
+    }
+    pub(crate) fn navigate(&self, forward: bool) {
+        if let Some(w) = self.web() {
+            unsafe {
+                let _ = if forward { w.GoForward() } else { w.GoBack() };
+            }
+        }
+    }
+    pub(crate) fn reload(&self) {
+        if let Some(w) = self.web() {
+            unsafe {
+                let _ = w.Reload();
+            }
+        }
+    }
+    pub(crate) fn focus_bar(&self) {
+        if let Some(hwnd) = parent(&self.window) {
+            unsafe {
+                let _ = SetFocus(Some(hwnd));
+            }
+        }
+    }
+}
+
+impl Tabs {
+    pub(crate) fn compat(&self) -> Option<Rc<Page>> {
+        self.tabs.borrow().get(self.active.get())?.compat.clone()
+    }
+    pub(crate) fn switch_engine(&self) {
+        if let Some(url) = self
+            .url()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+        {
+            self.load_in(url, self.compat().is_none());
+        }
+    }
+    pub(crate) fn fit_compat(&self, visible: bool) {
+        let size = self.window.inner_size();
+        let bounds = (
+            self.side_width() as i32,
+            self.strip_height() as i32,
+            size.width as i32,
+            size.height as i32,
+        );
+        for (index, tab) in self.tabs.borrow().iter().enumerate() {
+            if let Some(p) = &tab.compat {
+                p.display(
+                    visible
+                        && index == self.active.get()
+                        && bounds.2 > bounds.0
+                        && bounds.3 > bounds.1,
+                    bounds,
+                );
+            }
+        }
+    }
+    pub(crate) fn update_compat(&self) -> u32 {
+        let link = self
+            .tabs
+            .borrow_mut()
+            .get_mut(self.active.get())
+            .and_then(|t| t.compat_link.take());
+        if let Some(url) = link {
+            self.load(url);
+        }
+        let mut action = 0;
+        let mut popup = None;
+        let mut full = None;
+        let mut fallback = Vec::new();
+        for (index, tab) in self.tabs.borrow_mut().iter_mut().enumerate() {
+            let Some(p) = &tab.compat else { continue };
+            if !p.dirty.take() {
+                continue;
+            }
+            self.is_changed.set(true);
+            if p.failed.get() {
+                fallback.push((index, tab.url.clone().unwrap_or_else(|| p.initial.clone())));
+                continue;
+            }
+            if self.active.get() == index {
+                action = p.action.take();
+                popup = p.popup.take();
+                full = p.full.take();
+            }
+            let Some(w) = p.web() else { continue };
+            tab.is_loading = p.loading.get();
+            let mut source = PWSTR::null();
+            let mut title = PWSTR::null();
+            unsafe {
+                if w.Source(&mut source).is_ok()
+                    && let Ok(url) = Url::parse(&take_pwstr(source))
+                    && matches!(url.scheme(), "http" | "https")
+                {
+                    tab.url = Some(url);
+                }
+                if w.DocumentTitle(&mut title).is_ok() {
+                    tab.title = take_pwstr(title);
+                }
+            }
+            if !tab.is_loading
+                && let Some(url) = tab.url.clone()
+            {
+                tab.has_page = true;
+                if tab.noted.as_ref().is_none_or(|(last, _)| last != &url) {
+                    tab.noted = Some((url.clone(), Instant::now()));
+                    self.seen.borrow_mut().push(Seen::Visit {
+                        url,
+                        title: tab.title.clone(),
+                        about: String::new(),
+                        is_typed: std::mem::take(&mut tab.is_chosen),
+                    });
+                }
+            }
+        }
+        for (index, url) in fallback {
+            let page = self.new_page(url);
+            if self.active.get() != index {
+                page.hide();
+            }
+            let mut tabs = self.tabs.borrow_mut();
+            tabs[index].compat = None;
+            tabs[index].webview = Some(page);
+        }
+        if let Some(full) = full {
+            self.set_fullscreen(full);
+        }
+        if let Some(url) = popup {
+            self.open(Some(url), true);
+        }
+        action
+    }
+}

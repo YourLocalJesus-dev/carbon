@@ -11,6 +11,15 @@ def read(name):
 
 
 class PreparedBrowser(unittest.TestCase):
+    def test_webview_host(self):
+        tabs = read("src/tabs.rs")
+        self.assertIn('h == "techfoundry.in" || h.ends_with(".techfoundry.in")', tabs)
+        self.assertIn("crate::private::is_private()", tabs)
+        self.assertIn('self.tabs.fit_compat(', read("src/browser.rs"))
+        self.assertIn('("e", _) if modifiers == command_shift => self.tabs.switch_engine()', read("src/browser.rs"))
+        self.assertIn('name = "webview2-com"', read("Cargo.lock"))
+        self.assertNotIn("remote-debugging-port", tabs)
+
     def test_revision(self):
         self.assertEqual(prepare.git("rev-parse", "HEAD").decode().strip(), prepare.REV)
 

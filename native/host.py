@@ -1,0 +1,114 @@
+"""Connect the Windows compatibility surface to the native tab and window lifecycle."""
+from pathlib import Path
+
+
+def integrate(path, source, replace):
+    def change(old, new):
+        nonlocal source
+        source = replace(source, old, new)
+
+    if path == "src/tabs.rs":
+        change("struct Tab {\n    id: TabId,", """struct Tab {
+    id: TabId,
+    #[cfg(windows)]
+    compat: Option<Rc<compat::Page>>,""")
+        change('            webview: page.map(|page| self.new_page(page)),', '''            #[cfg(windows)]
+            compat: compatibility.clone(),
+            webview: page.map(|page| self.new_page(page)),''')
+        change('        let page = url.clone().or_else(|| self.extensions.new_tab_page());', '''        let page = url.clone().or_else(|| self.extensions.new_tab_page());
+        #[cfg(windows)]
+        let compatibility = page.as_ref().filter(|url| compat::matches(url))
+            .and_then(|url| compat::Page::start(&self.window, url));
+        #[cfg(windows)]
+        let page = page.filter(|_| compatibility.is_none());''')
+        change('    pub fn load(&self, url: Url) {\n        let index = self.active.get();', '''    pub fn load(&self, url: Url) {
+        #[cfg(windows)]
+        let compat = compat::matches(&url);
+        #[cfg(not(windows))]
+        let compat = false;
+        self.load_in(url, compat);
+    }
+
+    fn load_in(&self, url: Url, _compat: bool) {
+        let index = self.active.get();
+        #[cfg(windows)]
+        {
+            let next = if _compat { compat::Page::start(&self.window, &url) } else { None };
+            let (last, previous) = {
+                let mut tabs = self.tabs.borrow_mut();
+                let Some(tab) = tabs.get_mut(index) else { return };
+                let last = tab.compat.take();
+                let previous = if next.is_some() { tab.webview.take() } else { None };
+                if next.is_some() || last.is_some() {
+                    tab.history = Default::default();
+                    tab.has_page = false;
+                    tab.has_head = false;
+                }
+                tab.compat = next;
+                (last, previous)
+            };
+            drop(last);
+            if let Some(view) = previous { self.leave(view); }
+        }''')
+        change('        match webview {\n            Some(webview) => webview.load(url),', '''        #[cfg(windows)]
+        if self.compat().is_some() {
+            self.is_changed.set(true);
+            self.is_switched.set(true);
+            self.window.request_redraw();
+            return;
+        }
+        match webview {
+            Some(webview) => webview.load(url),''')
+        change('    pub fn reload(&self) {', '''    pub fn reload(&self) {
+        #[cfg(windows)]
+        if let Some(p) = self.compat() { return p.reload(); }''')
+        change('        // Frames ask here too, but not for what was just clicked.', '''        // Defer replacement until the end of Servo's navigation callback.
+        #[cfg(windows)]
+        if request.is_top_level && self.is_active(&webview) && compat::matches(&request.url)
+            && !webview.url().as_ref().is_some_and(compat::matches)
+            && self.link.borrow().as_ref() == Some(&request.url)
+        {
+            self.update(&webview, |tab| tab.compat_link = Some(request.url.clone()));
+            self.window.request_redraw();
+            return request.deny();
+        }
+        // Frames ask here too, but not for what was just clicked.''')
+        change('    compat: Option<Rc<compat::Page>>,', '''    compat: Option<Rc<compat::Page>>,
+    #[cfg(windows)]
+    compat_link: Option<Url>,''')
+        source += '\n#[cfg(windows)]\nmod compat {\n' + Path(__file__).with_name('webview.rs').read_text("utf8") + '\n}\n'
+    if path == "src/browser.rs":
+        change('        self.tabs.clean_up();', '''        self.tabs.clean_up();
+        #[cfg(windows)]
+        match self.tabs.update_compat() {
+            1 => self.tabs.switch_engine(),
+            2 => self.focus_address(true),
+            3 => { self.tabs.open(None, true); },
+            4 => self.tabs.close(self.tabs.active_index()),
+            5 => self.tabs.step(true),
+            6 => self.tabs.step(false),
+            7 => self.bookmark_page(),
+            8 => self.reopen_tab(),
+            _ => {}
+        }''')
+        change('        self.window.pre_present_notify();\n        self.context.present();', '''        self.window.pre_present_notify();
+        self.context.present();
+        #[cfg(windows)]
+        self.tabs.fit_compat(self.menus.is_empty() && self.suggestions.is_none()
+            && self.popup.is_none() && self.import.is_none()
+            && overlay(&mut self.overlays, &self.tabs).is_none());''')
+        change('    fn focus_address(&mut self, focus: bool) {', '''    fn focus_address(&mut self, focus: bool) {
+        #[cfg(windows)]
+        if focus && let Some(p) = self.tabs.compat() { p.focus_bar(); }''')
+        change('                ("d", keys::COMMAND) => self.bookmark_page(),', '''                #[cfg(windows)]
+                ("e", _) if modifiers == command_shift => self.tabs.switch_engine(),
+                ("d", keys::COMMAND) => self.bookmark_page(),''')
+        for action,flag in [('back','false'),('forward','true')]:
+            change(f'    fn {action}(&mut self) {{', f'''    fn {action}(&mut self) {{
+        #[cfg(windows)]
+        if let Some(p) = self.tabs.compat() {{ return p.navigate({flag}); }}''')
+            line=f'        can_go_{action}: page.is_some() && tabs.steps({flag}).is_some(),'
+            change(line, '        #[cfg(not(windows))]\n'+line+f'''
+        #[cfg(windows)]
+        can_go_{action}: tabs.compat().map_or_else(|| page.is_some() && tabs.steps({flag}).is_some(), |p| p.can_go({flag})),''')
+    return source
