@@ -1,0 +1,7 @@
+Carbon Native for Windows
+
+This preview uses a new browser engine. Some sites and protected video services may not work. Avoid banking, passwords and sensitive browsing in this build.
+
+Close any open Carbon Native windows before installing. Your settings, bookmarks and history stay in your separate Carbon Native profile when you uninstall.
+
+Install new versions manually. The built-in ad and tracker filter lists refresh independently.

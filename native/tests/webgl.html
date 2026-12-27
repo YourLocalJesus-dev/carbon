@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Carbon WebGL check</title>
+<style>
+body {background:#101d21;color:#8de9d7;font:20px system-ui;text-align:center;margin:4em auto}
+canvas {width:min(44vw,460px);margin:0 8px}
+</style>
+<h1>Carbon WebGL check</h1>
+<output>Starting…</output><p></p>
+<script>
+"use strict";
+const statusLine = document.querySelector("output");
+function fail(e) {
+  document.title = "FAIL " + String(e.message || e);
+  statusLine.textContent = document.title;
+}
+window.onerror = fail;
+function setup(version) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  document.body.appendChild(canvas);
+  const gl = canvas.getContext(version, {depth:true, antialias:false});
+  if (!gl) throw Error(version + " unavailable");
+  const modern = version === "webgl2";
+  const program = gl.createProgram();
+  function compile(type, code) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, (modern ? "#version 300 es\n" : "") + code);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+  }
+  compile(gl.VERTEX_SHADER, (modern ? "in" : "attribute") +
+    " vec3 pos;uniform float t; void main(){float c=cos(t),s=sin(t); gl_Position=vec4(c*pos.x-s*pos.y,s*pos.x+c*pos.y,pos.z,1.);}");
+  compile(gl.FRAGMENT_SHADER, "precision mediump float; uniform vec3 color;" +
+    (modern ? "out vec4 pixel; void main(){pixel" : "void main(){gl_FragColor") + "=vec4(color,1.);}");
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  const loc = gl.getAttribLocation(program,"pos");
+  const time = gl.getUniformLocation(program,"t"), color = gl.getUniformLocation(program,"color");
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([
+    -.65,-.4,-.4,.65,-.4,-.4,0,.75,-.4,
+    -.84,-.6,.3,.84,-.6,.3,0,.95,.3]),gl.STATIC_DRAW);
+  gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);
+  gl.enableVertexAttribArray(loc);
+  gl.clearColor(.08,.17,.2,1);
+  return frame => {
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.uniform1f(time,(modern ? -1 : 1)*frame*.04);
+    gl.uniform3f(color,0,1,.5);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.uniform3f(color,.5,.4,1);
+    gl.drawArrays(gl.TRIANGLES,3,3);
+    if (frame % 30 === 0) {
+      const p = new Uint8Array(4);
+      gl.readPixels(128,128,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);
+      if (p[0]>5 || p[1]<250 || Math.abs(p[2]-128)>3 || p[3]!==255 || gl.getError() || gl.isContextLost())
+        throw Error(version+" depth or pixel mismatch "+p.join(","));
+    }
+  };
+}
+try {
+  const draws = [setup("webgl"),setup("webgl2")];
+  let frame = 0;
+  const draw = () => {
+    try {
+      draws.forEach(f => f(frame));
+      if (++frame <= 90) requestAnimationFrame(draw);
+      else statusLine.textContent = document.title = "PASS WebGL 1 and 2 - 91 frames";
+    } catch(e) {fail(e)}
+  };
+  requestAnimationFrame(draw);
+} catch(e) {fail(e)}
+</script>

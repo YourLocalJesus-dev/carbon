@@ -1,9 +1,10 @@
 # Carbon
 
-A small web browser written in Rust, with its own tabs, bookmarks, history, session restore, settings and DevTools panel. It comes in three builds that differ by web engine.
+A small web browser written in Rust, with its own tabs, bookmarks, history, session restore, settings and DevTools panel. The builds use different web engines and separate profiles.
 
 | Build | Folder | Engine | Status |
 |---|---|---|---|
+| [Carbon Native](native/README.md) | `native/` | Custom Servo fork and JavaScript engine | Windows preview, `dist/native/Installer.exe` |
 | Carbon Compatibility | `compatibility/` | Microsoft Edge WebView2 (Chromium) | Recommended on Windows |
 | Carbon (Servo) | `desktop/` | [Servo](https://servo.org) 0.9.0 | Windows, experimental |
 | Carbon for Linux | `linux/` | GTK 3 and WebKitGTK 4.1 | Preview |
@@ -43,7 +44,9 @@ python3 tools/package-linux.py
 sudo apt install ./dist/carbon-browser_amd64.deb
 ```
 
-The Linux preview shares the new tab page, settings and session handling with Windows. It does not use the Windows toolbar.
+The Linux browser is a native Rust executable. Python is used only to assemble the Debian package. The Linux build shares the new tab page, settings, report catalog and session handling with Windows. It uses GTK for its toolbar and WebKitGTK to display websites.
+
+With the amd64 package installed, launch **Carbon Browser** or type `carbon-browser`. To check the installation on a Linux desktop, run `carbon-browser --self-test`. It opens an isolated test window and a temporary local web page. It checks navigation, JavaScript, form validation, DevTools, preferences, bookmarks, history, zoom, find, mute and ten tabs. The test also runs under a virtual display using `dbus-run-session -- xvfb-run -a carbon-browser --self-test`.
 
 ## Run on Windows
 
@@ -183,7 +186,30 @@ Unloading tabs discards unsaved edits, page history, scroll position and playbac
 
 ### Carbon DevTools
 
-The panel has Elements, Styles, Network, Timing, Media and Console views, plus tab search on Windows. Reports are snapshots of the main document and can be influenced by the page. There is no continuous request log or debugger. Only run Console code you understand.
+Press **F12** to inspect the current page. Carbon docks the panel below the page on Windows and on the right on Linux. Elements and Styles accept CSS selectors. Network lists resources recorded by the page. Timing, Media and Console are also available. Only run Console code you understand.
+
+Choose **Reports** and pick one of 122 checks in 12 groups. Type a filter in the panel and press **Enter** to narrow the results. Use **Run** after the page changes. For example, to investigate a page that stutters, compare **Network → Slowest resources**, **Motion → Active animations** and **Layout → Transformed elements**.
+
+| Group | Examples |
+|---|---|
+| Document | Heading outline, duplicate IDs, shadow hosts |
+| Metadata | Canonical URLs, social cards, language alternates |
+| Links | Broken fragment targets, frames, external hosts |
+| Accessibility | Missing alternatives, unlabelled fields, skipped headings |
+| Forms | Submit methods, upload constraints, detached labels |
+| Images | Failed images, oversized sources, canvas dimensions |
+| Layout | Overflow, grids, sticky elements, stacking indices |
+| Design | Fonts, text colors, shadows, line heights |
+| Network | Transfer sizes, repeated paths, compression, server timing |
+| Loading | Navigation phases, paint milestones, scripts |
+| Motion | Paused animations, infinite loops, animated properties |
+| Media | Buffered ranges, subtitles, codec support |
+
+These reports are snapshots of the main document. Each DOM query samples up to 5,000 matching elements. Network reports sample the most recent 3,000 available resource entries. Each result shows up to 150 rows and 24,000 characters. Sites can influence the results. JavaScript animation loops may be invisible to the Web Animations API, and cross-origin resource sizes can be unavailable.
+
+For breakpoints, live request logging and interactive DOM editing, use **Shift + F12** or the engine tools entry under **Reports** in Compatibility and Linux. This opens the installed WebView2 developer tools or WebKit Web Inspector. Servo has the Carbon panel only.
+
+The new tab page draws its Alpine dusk background directly from inline SVG. There is no canvas initialization, animation loop or wallpaper download. Choose **Match browser** or **Midnight** in `carbon://settings` for a solid background.
 
 ## Your data
 
