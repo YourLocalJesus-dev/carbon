@@ -231,7 +231,8 @@ def main():
     if OPENGL:
         import webgl
         stock = webgl.sources()
-        extras = ["Cargo.lock", "engine/servo-webgl", "engine/servo-canvas-traits/webgl.rs",
+        extras = ["Cargo.lock", "engine/servo-script-bindings/webidls/WebGL2RenderingContext.webidl",
+                  "engine/servo-webgl", "engine/servo-canvas-traits/webgl.rs",
                   "engine/servo-script/dom/webgl", "engine/servo-paint", "engine/servo-paint-api"]
     archive=git("archive",REV,"Cargo.toml","build.rs","src",SVG,SERVO,*extras)
     stamp=SOURCE/".git/carbon-generated.json"
@@ -243,7 +244,7 @@ def main():
         for entry in src:
             ui_files = ("src/extensions/api.js", "src/import/helper/manifest.json",
                         "src/import/helper/background.js")
-            if not entry.isfile() or (not entry.name.endswith((".rs",".toml",".lock")) and entry.name not in ui_files):
+            if not entry.isfile() or (not entry.name.endswith((".rs",".toml",".lock",".webidl")) and entry.name not in ui_files):
                 continue
             original=src.extractfile(entry).read().decode().replace("\r\n","\n")
             new=original if entry.name.startswith("engine/") and entry.name not in (SVG,SERVO) else adapt(entry.name,original)

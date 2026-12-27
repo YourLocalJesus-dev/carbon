@@ -9,6 +9,7 @@ from prepare import replace, between
 
 # SHA-256 of the published Rust packages. Read the archives, never edit Cargo's registry.
 CRATES = {
+    "servo-script-bindings":"09ad82fec7474c9eb617084276fa3e85ea10bbe33cd50e76b7c57f11b37eb423",
     "servo-canvas-traits":"034b1bfe857ea7caed20e9f2e37e45e5617128842884019a298c11c5536ff4eb",
     "servo-paint":"3064ec11d6b5f140d12acfc96b5eee186ec23a1c59b8b3c13a23df59354c11d8",
     "servo-paint-api":"a28fc8cde8cb0e5fab88cda84bdc0b94ab0d3127decf91af9ecd6b8755dfbbf5",
@@ -33,13 +34,53 @@ def sources():
                 path = entry.name.removeprefix(version+"/")
                 if name=="servo-script" and not path.startswith("dom/webgl/"):
                     continue
-                if entry.isfile() and (path.endswith(".rs") or path=="Cargo.toml"):
+                if entry.isfile() and (path.endswith(".rs") or path in ("Cargo.toml","webidls/WebGL2RenderingContext.webidl")):
                     result["engine/"+name+"/"+path]=package.extractfile(entry).read().decode().replace("\r\n","\n")
     return result
 
 
 def bridge(path, text, stock):
     orig = stock.get(path)
+    if path.endswith("/webidls/WebGL2RenderingContext.webidl"):
+        return stock[path]
+    if path.endswith("/webgl/extensions/ext/mod.rs"):
+        return text
+    if path=="engine/servo-paint/webrender_external_images.rs":
+        orig=replace(orig,"        let (surface_texture, gl_texture, size) =", """        #[cfg(windows)]
+        let (gl, previous) = {
+            let gl = self.rendering_context.gleam_gl_api();
+            let mut binding = [0];
+            // SAFETY: TEXTURE_BINDING_2D returns exactly one integer.
+            #[expect(unsafe_code)]
+            unsafe { gl.get_integer_v(gleam::gl::TEXTURE_BINDING_2D, &mut binding) };
+            (gl, binding[0] as u32)
+        };
+        let (surface_texture, gl_texture, size) =""")
+        orig=replace(orig,"        Some((gl_texture, size))", """        // The WGL/DX interop import binds a texture on WebRender's active
+        // unit. Restore the actual binding before returning to its state cache.
+        #[cfg(windows)]
+        {
+            self.rendering_context.make_current().ok()?;
+            gl.bind_texture(gleam::gl::TEXTURE_2D, previous);
+            let error = gl.get_error();
+            if error != gleam::gl::NO_ERROR {
+                log::warn!("WebGL texture import reported {error:#x}");
+                if gl.is_texture(gl_texture) == 0 { return None; }
+            }
+        }
+        Some((gl_texture, size))""")
+        return replace(orig,"            self.swap_chains\n", """            #[cfg(windows)]
+            {
+                if let Err(err) = self.rendering_context.make_current() {
+                    log::warn!("Could not reactivate WebRender: {err:?}");
+                }
+                let error = self.rendering_context.gleam_gl_api().get_error();
+                if error != gleam::gl::NO_ERROR {
+                    log::warn!("WebGL texture release reported {error:#x}");
+                }
+            }
+            self.swap_chains
+""")
     if path == "Cargo.lock":
         # The GL path uses versions already locked by the browser.
         for name in ("servo-webgl", "servo-paint"):
@@ -65,6 +106,39 @@ def bridge(path, text, stock):
     if path=="engine/servo-script/dom/webgl/webglrenderingcontext.rs":
         return replace(orig,'            .send(WebGLMsg::CreateContext(\n','            .send(WebGLMsg::CreateContext(\n                window.pipeline_id(),\n')
     if path=="engine/servo-webgl/webgl_thread.rs":
+        orig=replace(orig,'''            debug_assert_eq!(unsafe { data.gl.get_error() }, gl::NO_ERROR);
+
+            if !data.attributes.preserve_drawing_buffer {''','''            // WGL can lose the current drawable when the interop surface is
+            // detached. Reacquire it before issuing any more GL commands.
+            #[cfg(windows)]
+            if let Err(err) = data.device.make_context_current(&data.ctx) {
+                warn!("Cannot reactivate WebGL after swap: {err:?}");
+                self.bound_context_id = None;
+                continue;
+            }
+            let swap_error = unsafe { data.gl.get_error() };
+            if swap_error != gl::NO_ERROR {
+                warn!("WebGL surface exchange reported {swap_error:#x}");
+                framebuffer_rebinding_info.apply(&data.device, &data.ctx, &data.gl);
+                self.bound_context_id = None;
+                continue;
+            }
+
+            if !data.attributes.preserve_drawing_buffer {''')
+        orig=replace(orig,'            debug!("Swapping {:?}", context_id);', '''            // On Windows Surfman releases the shared texture for the compositor.
+            // Unbind only the old surface, leaving page-created FBOs alone.
+            // The existing apply() call below restores the new surface and viewport.
+            #[cfg(windows)]
+            unsafe {
+                let flags = &framebuffer_rebinding_info.flags;
+                if flags.contains(FramebufferRebindingFlags::REBIND_READ_FRAMEBUFFER) {
+                    data.gl.bind_framebuffer(gl::READ_FRAMEBUFFER, None);
+                }
+                if flags.contains(FramebufferRebindingFlags::REBIND_DRAW_FRAMEBUFFER) {
+                    data.gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, None);
+                }
+            }
+            debug!("Swapping {:?}", context_id);''')
         orig=replace(orig,"    contexts: FxHashMap<WebGLContextId, GLContextData>,",
             "    owners: FxHashMap<WebGLContextId, servo_base::id::PipelineId>,\n    contexts: FxHashMap<WebGLContextId, GLContextData>,")
         orig=replace(orig,"            contexts: Default::default(),",
