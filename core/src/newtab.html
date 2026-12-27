@@ -5,29 +5,69 @@
 <title>New tab</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#385563;color:#122832;font:15px "Segoe UI",sans-serif}
-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-main{position:relative;text-align:center;width:min(89%,604px);margin:auto;padding:clamp(28px,19vh,260px) 0 26px}
+body{margin:0;background:#385563;color:#122832;font:15px system-ui,sans-serif}
+#alpine{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+main{position:relative;text-align:center;width:min(89%,604px);margin:auto;padding:clamp(28px,20vh,270px) 0 26px}
 h1{display:flex;align-items:center;justify-content:center;gap:13px;margin:0 0 32px;font:600 clamp(38px,5vw,54px)/1.12 "Segoe UI",sans-serif;letter-spacing:-.052em;color:#fff;text-shadow:0 2px 14px #10283838}
 h1 svg{width:.93em;height:.93em}
-form{display:flex;align-items:center;gap:14px;padding:8px 9px 8px 21px;background:#f9fbfc;border-radius:32px;border:1px solid #d5dfe1}
+form{display:flex;align-items:center;gap:14px;padding:8px 9px 8px 21px;background:#f9fbfc;border-radius:22px;box-shadow:0 7px 22px #0b263425;border:1px solid #d5dfe1}
 form:focus-within{outline:2px solid #084c52;outline-offset:3px}
 input{flex:1;min-width:0;border:none;color:inherit;background:none;font:16px "Segoe UI",sans-serif;outline:none}
 input::placeholder{color:#344e59;opacity:1}
 button{display:grid;place-items:center;border-radius:50%;border:0;background:#143740;color:white;width:40px;height:40px;cursor:pointer}
 button:hover{background:#0b534f}
-nav{display:flex;justify-content:center;gap:clamp(8px,1.7vw,22px);margin:25px auto}
-a{width:68px;font-size:12px;font-weight:600;text-decoration:none;color:#102934;display:flex;flex-direction:column;align-items:center;gap:8px}
-a span{background:#f6f8f9;border:1px solid #d5dfe1;width:48px;height:48px;border-radius:16px;display:grid;place-items:center}
-a:hover span{background:white}
+nav{display:flex;justify-content:center;gap:clamp(5px,1.8vw,24px);margin:25px auto}
+a{width:min(15vw,68px);font-size:12px;font-weight:500;text-decoration:none;color:#fff;text-shadow:0 1px 3px #132e45;display:flex;flex-direction:column;align-items:center;gap:8px}
+a span{background:#f6f8f9;border:1px solid #d5dfe1;width:48px;height:48px;border-radius:14px;display:grid;place-items:center}
+a:hover span{background:white;outline:2px solid #9dd9d3;outline-offset:3px}
 svg{display:block}
 :focus-visible{outline:3px solid #104b53;outline-offset:3px;border-radius:12px}
 input:focus-visible{outline:none}
-@media(max-height:540px){main{padding-top:6vh}h1{font-size:38px;margin-bottom:16px}nav{margin-top:15px}a{color:#102830;text-shadow:0 1px 3px white}}
+@media(max-height:540px){main{padding-top:6vh}h1{font-size:38px;margin-bottom:16px}nav{margin-top:15px}a{color:white;text-shadow:0 1px 3px #102830}}
 @media(max-height:350px){nav{margin-top:10px}a{color:white;text-shadow:0 1px 4px #021827}main{padding-top:10px}h1{font-size:28px;margin-bottom:10px}}
-@media(forced-colors:active){body,h1,a{background:Canvas;color:CanvasText;text-shadow:none}canvas{display:none}input,button,a span{border:2px solid ButtonText}form:focus-within,:focus-visible{outline:3px solid Highlight}}
+@media(forced-colors:active){body,h1,a{background:Canvas;color:CanvasText;text-shadow:none}#alpine{display:none}input,button,a span{border:2px solid ButtonText}form:focus-within,:focus-visible{outline:3px solid Highlight}}
 </style>
-<canvas width="1600" height="960" aria-hidden="true"></canvas>
+<svg id="alpine" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="sky" x2="0" y2="1">
+    <stop stop-color="#233e50"/><stop offset=".64" stop-color="#527589"/>
+    <stop offset=".87" stop-color="#b7acac"/><stop offset="1" stop-color="#ffc79d"/>
+  </linearGradient>
+  <linearGradient id="water" x2="0" y2="1">
+    <stop stop-color="#e7bda1"/><stop offset=".25" stop-color="#82919d"/><stop offset="1" stop-color="#304c60"/>
+  </linearGradient>
+  <radialGradient id="halo"><stop stop-color="#ffd0a0" stop-opacity=".62"/><stop offset="1" stop-color="#ffd0a0" stop-opacity="0"/></radialGradient>
+  <path id="pine" d="M0 0l-8 26 4-1-10 20 7-2-13 23 10-3-15 25 22-4v10h6V84l22 4-15-25 10 3-13-23 7 2-10-20 4 1Z"/>
+  <g id="grove"><use href="#pine" transform="translate(0 32) scale(.7)"/><use href="#pine" x="21"/><use href="#pine" transform="translate(45 20) scale(.8)"/><use href="#pine" transform="translate(64 46) scale(.52)"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h1600v664H0z"/>
+<circle cx="1240" cy="514" r="390" fill="url(#halo)"/>
+<circle cx="1240" cy="514" r="46" fill="#ffedc6"/>
+<g fill="#e4f7fd" opacity=".68">
+  <circle cx="284" cy="190" r="2"/><circle cx="432" cy="117" r="1.6"/><circle cx="980" cy="143" r="1.3"/>
+  <circle cx="1286" cy="205" r="2"/><circle cx="1174" cy="270" r="1.3"/><circle cx="347" cy="368" r="1.7"/>
+  <circle cx="1459" cy="156" r="1.4"/><circle cx="597" cy="88" r="1.6"/><circle cx="212" cy="293" r="1.4"/>
+</g>
+<path fill="#a89896" d="M0 507l132-81 131 99 89-22 111 72 82-10 112 55 53-19 69 8 92-40 65 14 79-60 93 58 106-36 75-68 111 21 200-70v280H0Z"/>
+<path fill="#7b818b" d="M0 443l104 64 95 12 114 75 56-24 66-9 84 40 53 3 98 48 126-19 82 13 116-42 56 5 117-47 45 9 66-18 105-87 54 24 63-54v235H0Z"/>
+<path fill="#4a687b" d="M0 448l125 65 137 34 110 61 110 11 145 46H0Zm1600-24-94 41-87 70-103 21-95 54-110 17-84 37h573Z"/>
+<path fill="url(#water)" d="M0 663h1600v240H0z"/>
+<path stroke="#ffe3bf" stroke-width="3" stroke-linecap="round" opacity=".75" d="M1185 671h101m-211 7h103m-56 9h116m-110 12h63m-123 11h40m-188-28h84m-240-5h35m-119 30h133m141 20h64"/>
+<path fill="#2b4b60" d="M0 492q132 97 273 124l129 48 168 31H0Zm1600-8q-182 109-253 123l-149 82-127 32h529Z"/>
+<path fill="#18384a" d="M0 583q183 47 298 120l210 65H0Zm1600-6q-80 24-178 94l-148 66-160 46h486Z"/>
+<g fill="#102b3e">
+  <use href="#grove" x="154" y="603"/><use href="#grove" transform="translate(230 661) scale(.9)"/>
+  <use href="#grove" transform="translate(302 711) scale(.62)"/><use href="#grove" transform="translate(357 747) scale(.51)"/>
+  <use href="#grove" transform="translate(1320 726) scale(.55)"/><use href="#grove" transform="translate(1365 682) scale(.8)"/>
+  <use href="#grove" transform="translate(1434 619) scale(1.25)"/><use href="#grove" transform="translate(1516 564) scale(1.65)"/>
+  <path d="M0 582Q158 602 301 721T690 900H0Zm1600-3q-106 62-264 165t-368 156h632Z"/>
+</g>
+<g fill="#0b2131">
+  <use href="#grove" transform="translate(27 486) scale(2.2)"/><use href="#grove" transform="translate(166 594) scale(1.82)"/>
+  <use href="#grove" transform="translate(292 742) scale(1.46)"/><use href="#grove" transform="translate(1365 745) scale(1.68)"/>
+  <path d="M0 635Q249 709 430 900H0Zm1600 30-354 235h354Z"/>
+</g>
+</svg>
 <main>
 <h1><svg viewBox="0 0 52 52" aria-hidden="true" fill="currentColor"><path d="M50 13 42 22H15l-8-9L19 3h20z" fill="#c7ede9"/><path d="M5 16 14 26l-9 10L0 30v-8z"/><path d="m7 39 8-9h27l8 9-11 10H19z"/></svg>Carbon</h1>
 <form action="https://duckduckgo.com/" method="get" role="search">
@@ -43,69 +83,4 @@ input:focus-visible{outline:none}
 <a href="https://www.reddit.com/"><span><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#f54e11"/><g fill="white"><ellipse cx="13" cy="15" rx="8" ry="5.6"/><circle cx="5" cy="13" r="2.2"/><circle cx="21" cy="13" r="2.2"/><circle cx="19" cy="6" r="1.6"/></g><path d="m13 10 1-5 5 1" fill="none" stroke="white"/><g fill="#ef4c12"><circle cx="10" cy="14" r="1.4"/><circle cx="16" cy="14" r="1.4"/></g><path d="M10 17q3 2 6 0" stroke="#ef4c12" fill="none"/></svg></span>Reddit</a>
 </nav>
 </main>
-<script>
-// Paint once at a fixed resolution. No animation loop or network assets.
-(() => {
- const c=document.querySelector('canvas').getContext('2d')
- if(!c || matchMedia('(forced-colors: active)').matches)return
- let seed=37
- const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
- function wash(top,bottom,colors){
-   let g=c.createLinearGradient(0,top,0,bottom)
-   colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color))
-   c.fillStyle=g;c.fillRect(0,top,1600,bottom-top)
- }
- wash(0,730,['#254157','#526e82','#98b0b8','#e5d5c5','#ffc491','#f6ad85'])
- const glow=c.createRadialGradient(1352,488,20,1352,488,365)
- glow.addColorStop(0,'#fff2b5');glow.addColorStop(1,'rgba(255,226,164,0)')
- c.fillStyle=glow;c.fillRect(0,0,1600,730)
- c.fillStyle='#fffbe2';c.beginPath();c.arc(1352,488,51,0,Math.PI*2);c.fill()
- function ridge(points,base,color,amplitude,trees=0){
-   const line=[]
-   function split(x,y,X,Y,a){
-     if(X-x<4){line.push([x,y]);return}
-     const mx=(x+X)/2,my=(y+Y)/2+(rand()-.5)*a
-     split(x,y,mx,my,a*.61);split(mx,my,X,Y,a*.61)
-   }
-   for(let i=1;i<points.length;i++)split(...points[i-1],...points[i],amplitude)
-   line.push(points[points.length-1])
-   c.fillStyle=color;c.beginPath();c.moveTo(line[0][0],base)
-   for(const [x,y] of line)c.lineTo(x,y)
-   c.lineTo(line[line.length-1][0],base);c.fill()
-   if(trees){
-     c.beginPath()
-     for(const [x,y] of line){
-       const h=(.09+rand()**3)*trees*Math.min(1,Math.max(0,(base-y)/90))
-       for(let j=0;j<6;j++){
-         const p=y+4-j*h*.127,w=h*(.123-.016*j)
-         c.moveTo(x-w,p);c.lineTo(x,p-.38*h);c.lineTo(x+w,p)
-       }
-     }
-     c.fill()
-   }
- }
- ridge([[0,430],[230,565],[330,532],[583,650],[851,624],[962,641],[1170,551],[1290,575],[1460,435],[1600,480]],730,'#c5aea3',53)
- ridge([[0,476],[245,586],[365,573],[505,642],[622,619],[824,696],[1097,586],[1250,629],[1427,532],[1600,496]],730,'#898e99',54)
- ridge([[0,393],[130,508],[281,546],[421,647],[606,670],[756,722],[980,683],[1262,610],[1428,525],[1535,565],[1600,552]],733,'#627987',45)
- wash(665,733,['rgba(249,211,164,0)','#f5d6ac'])
- wash(729,960,['#ffce9d','#889fab','#31536a'])
- for(let i=0;i<850;i++){
-   let x=rand()*1600,y=rand()*225
-   c.fillStyle=Math.abs(x-1160)<rand()*200?'#fff1cf85':(rand()<.5?'#ffffff32':'#43788727')
-   c.fillRect(x,730+y,rand()*58+2,.6+rand()*1.5)
- }
- ridge([[0,495],[230,612],[438,691],[736,742]],748,'#405e71',35,21)
- ridge([[908,756],[1188,672],[1310,662],[1475,578],[1600,530]],758,'#315a6b',32,32)
- ridge([[0,565],[184,660],[320,704],[540,792]],794,'#203f53',33,55)
- ridge([[1130,836],[1340,780],[1480,714],[1600,699]],839,'#152e43',24,70)
- ridge([[0,683],[186,775],[387,834],[622,903],[892,961]],965,'#10283b',45,105)
- ridge([[941,960],[1223,892],[1420,875],[1600,771]],965,'#101e2d',33,140)
- ridge([[0,800],[156,898],[425,965]],968,'#091b2b',28,175)
- c.strokeStyle='#37565e';c.lineWidth=2.5
- for(const [x,y,r] of [[162,329,10],[202,302,7],[229,340,5],[128,312,5]]){
-   c.beginPath();c.moveTo(x-r,y-r*.34);c.quadraticCurveTo(x-r*.25,y-r*.35,x,y+r*.22)
-   c.quadraticCurveTo(x+r*.32,y-r*.52,x+r,y-r*.51);c.stroke()
- }
-})()
-</script>
 </html>
