@@ -6,7 +6,9 @@
 __pycache__/
 *.pdb
 *.exe
-!/website/Installer.exe
+!/website/public/Installer.exe
+/website/node_modules/
+/website/dist/
 *.log
 .env
 .env.*
