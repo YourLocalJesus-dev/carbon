@@ -10,9 +10,11 @@ The installer is unsigned and Windows may show a publisher warning. Check the SH
 
 ## WebGL on Windows
 
-Open `https://techfoundry.in/` in a regular window. Carbon Native uses the installed Microsoft Edge WebView2 Runtime for this site and its subdomains. This is the same runtime used by Carbon Compatibility. It draws the entire page inside the native tab. The GPU and driver can affect visual results.
+Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge WebView2 Runtime by default, including YouTube and TechFoundry. It draws the whole page inside Carbon's Rust window. The tabs, address bar and new tab page remain native. The runtime is a separate prerequisite and isn't bundled in the installer. Local files, measurement and PDF export still use Servo.
 
-Press **Ctrl+Shift+E** on an HTTP or HTTPS page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Links within a WebView2 page stay in WebView2. Entering a new address selects the engine again. Private windows stay on Servo. If WebView2 cannot start, the tab falls back to Servo.
+Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
+
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs and YouTube request WebView2's low memory target. This is a hint, not a hard RAM limit. Video resolution, ads, buffering and other tabs affect actual usage.
 
 WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carbon Native\WebView2`. Native extensions and Servo filter lists don't run inside them. Clearing Servo data doesn't clear this folder. To reset these tabs' site data, close Carbon Native and remove only that WebView2 folder.
 
@@ -46,9 +48,21 @@ python -B native/installer.py
 ./native/tests/installer.ps1 -YouTube -TechFoundry
 ```
 
-The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. It skips installation if Carbon Native is already installed. The watch test loads a temporary extension only in its own test profile to read the video time, dimensions and playback state. Logs and memory samples stay under `.local/native-smoke`. Consent screens, network issues and regional playback restrictions can affect the live checks.
+The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. It skips installation if Carbon Native is already installed. The optional `-YouTube` test needs Node.js 22.4 or newer and WebView2. A temporary profile exposes a loopback debugging port to measure progress and decoded frames on a muted looping clip. Logs and samples stay under `.local/native-smoke`. The counters follow Carbon and its WebView2 children. Private working set excludes shared pages, while summed working set can count them more than once. Consent screens, network issues and regional playback restrictions can affect the live checks.
 
 The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
+
+To check HTTP routing and private window isolation locally, run `node native/tests/private.mjs .local/upstream/target/release/carbon-native.exe`. The test opens four windows in sequence against a loopback server. It checks that regular cookies and local storage persist and that private sessions cannot read them or each other's data.
+
+### Windows release measurements
+
+One run on the development PC, in MiB across Carbon and its WebView2 children. The playback test repeated a muted 320-pixel-wide clip and recorded 1,435 frames. It used the same release executable verified against the installed copy. HD video can use more memory.
+
+| Test | Peak private | Final private | Peak summed working set | Final summed working set |
+|---|---:|---:|---:|---:|
+| New tab, 18 seconds | 62 | 61 | 124 | 123 |
+| YouTube home, 130 seconds | 577 | 138 | 1,022 | 243 |
+| YouTube playback, 95 seconds | 797 | 271 | 1,218 | 410 |
 
 ## Maintaining the fork
 

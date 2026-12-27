@@ -14,19 +14,26 @@ $argsList = @()
 if ($Case -eq "WebGL") { $argsList += ('"' + $PSScriptRoot + '\webgl.html"') }
 if ($Case -eq "Home") { $argsList += "https://www.youtube.com/" }
 if ($Case -eq "Watch") {
-    $argsList += "--extension", ('"' + $PSScriptRoot + '\media"'), "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+    $argsList += "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 }
 $opts = @{FilePath=$program; PassThru=$true; RedirectStandardError=$stderr; RedirectStandardOutput=(Join-Path $folder "stdout.log")}
 if ($argsList.Count) { $opts.ArgumentList=$argsList }
 Write-Output "Test output in $folder"
-$prior = @(Get-Process carbon-native -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+$originalArgs = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$probe = $null
+$webSeen = $false
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $seen = $false
-$frames = @()
 $proc = $null
 $samples = @()
 try {
+    if ($Case -eq "Watch") {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=0 --remote-debugging-address=127.0.0.1"
+    }
     $proc = Start-Process @opts
+    if ($Case -eq "Watch") {
+        $probe = Start-Process node -ArgumentList ('"' + $PSScriptRoot + '\youtube.mjs" ' + $Seconds) -WindowStyle Hidden -PassThru -RedirectStandardError "$folder\probe.log" -RedirectStandardOutput "$folder\video.log"
+    }
     $unresponsive = 0
     while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
         Start-Sleep -Seconds 2
@@ -34,30 +41,49 @@ try {
         if ($proc.HasExited) { throw "Browser exited with $($proc.ExitCode)" }
         $title = $proc.MainWindowTitle
         $elapsed = [math]::Round($timer.Elapsed.TotalSeconds,1)
-        $group = @(Get-Process carbon-native -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $prior -and $_.Path -eq $program })
+        if ($probe -and $probe.HasExited -and $probe.ExitCode) { throw "Video probe failed. See $folder\probe.log" }
+        # Follow the test process tree, excluding other WebView2 applications on this PC.
+        $rows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name LIKE 'carbon-native%' OR Name LIKE 'msedgewebview2%'")
+        $ids = @($proc.Id)
+        do {
+            $added = @($rows | Where-Object { $_.CreatingProcessID -in $ids -and $_.IDProcess -notin $ids } | Select-Object -ExpandProperty IDProcess)
+            $ids += $added
+        } while ($added.Count)
+        $group = @($rows | Where-Object { $_.IDProcess -in $ids })
+        if ($group.Name -like 'msedgewebview2*') { $webSeen = $true }
         if (!$group.Count) { throw "Could not sample Carbon processes" }
-        $memory = [math]::Round(($group | Measure-Object WorkingSet64 -Sum).Sum / 1MB,1)
-        $cpu = ($group | Measure-Object CPU -Sum).Sum
-        $samples += [PSCustomObject]@{Seconds=$elapsed; Processes=$group.Count; WorkingSetMiB=$memory; CpuSeconds=$cpu; Title=$title}
-        "$elapsed s  $title  $memory MiB across $($group.Count) processes"
+        $memory = [math]::Round(($group | Measure-Object WorkingSet -Sum).Sum / 1MB,1)
+        $privateMiB = [math]::Round(($group | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB,1)
+        $cpu = [math]::Round(($group | Measure-Object PercentProcessorTime -Sum).Sum / 1e7,2)
+        $samples += [PSCustomObject]@{Seconds=$elapsed; Processes=$group.Count; WorkingSetMiB=$memory; PrivateMiB=$privateMiB; CpuSeconds=$cpu; Title=$title}
+        "$elapsed s  $title  $memory MiB ($privateMiB private) across $($group.Count) processes"
         if ($title -match "page crashed|Reload it to try again") { throw "Page crashed" }
         if ($proc.Responding) { $unresponsive = 0 } else { $unresponsive++ }
         if ($unresponsive -ge 4) { throw "Window stopped responding" }
         if ($Case -eq "Home" -and $title -match "YouTube - Carbon Native") { $seen = $true }
         if ($Case -eq "Start" -and $title -match "New tab - Carbon Native") { $seen = $true }
         if ($Case -eq "WebGL" -and $title -match "PASS WebGL 1 and 2 - 91 frames") { $seen = $true }
-        if ($Case -eq "Watch" -and $title -match 'time (\d+) width ([1-9]\d*) state [234] error 0') {
-            $frames += [int]$Matches[1]
-            if ($frames.Count -gt 1 -and $frames[-1] -gt ($frames[0]+3000)) { $seen = $true }
+        if ($Case -eq "Watch" -and (Select-String -Path "$folder\video.log" -Pattern '^PASS decoded video' -Quiet)) {
+            $seen = $true
         }
     }
     if (!$seen) { throw "Missing expected page or video playback progress" }
+    if ($Case -eq "Watch") {
+        $video = @(Get-Content "$folder\video.log" | Where-Object { $_.StartsWith('{') } | ForEach-Object { $_ | ConvertFrom-Json })
+        if ($video.Count -lt ($Seconds / 2) -or $video[-1].frames -le $video[-6].frames) {
+            throw "Playback did not continue through the test"
+        }
+    }
+    if ($Case -in "Home","Watch" -and !$webSeen) { throw "No WebView2 child process" }
     if (Select-String -Path $stderr -Pattern "panicked at|a page crashed|fatal runtime error" -Quiet) {
         throw "Engine error. See $stderr"
     }
     $peak = ($samples | Measure-Object WorkingSetMiB -Maximum).Maximum
-    "PASS $Case peak $peak MiB, final $memory MiB, CPU seconds of surviving processes $cpu"
+    $privatePeak = ($samples | Measure-Object PrivateMiB -Maximum).Maximum
+    "PASS $Case peak $peak MiB, peak private $privatePeak MiB, final $memory MiB, CPU seconds of surviving processes $cpu"
 } finally {
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalArgs
+    if ($probe -and !$probe.HasExited) { $probe.Kill() }
     $env:LOCALAPPDATA = $original
     if ($samples.Count) { $samples | Export-Csv -Path "$folder\samples.csv" }
     if ($proc -and !$proc.HasExited) {
