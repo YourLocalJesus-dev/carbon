@@ -13,8 +13,11 @@ def read(name):
 class PreparedBrowser(unittest.TestCase):
     def test_webview_host(self):
         tabs = read("src/tabs.rs")
-        self.assertIn('h == "techfoundry.in" || h.ends_with(".techfoundry.in")', tabs)
-        self.assertIn("crate::private::is_private()", tabs)
+        self.assertIn('ENABLED.with(Cell::get) && matches!(url.scheme(), "http" | "https")', tabs)
+        self.assertIn('Tabs::enable_webview(!options.is_hidden())', read("src/browser.rs"))
+        self.assertIn("options.SetIsInPrivateModeEnabled(true)?", tabs)
+        self.assertIn("p.load_url(&url)", tabs)
+        self.assertIn("!show || self.conserve.get()", tabs)
         self.assertIn('self.tabs.fit_compat(', read("src/browser.rs"))
         self.assertIn('("e", _) if modifiers == command_shift => self.tabs.switch_engine()', read("src/browser.rs"))
         self.assertIn('name = "webview2-com"', read("Cargo.lock"))

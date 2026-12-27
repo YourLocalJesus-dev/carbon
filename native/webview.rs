@@ -1,4 +1,4 @@
-// Loaded only for explicit compatibility tabs. All COM calls run on the window STA.
+// Windows HTTP(S) tabs. All COM calls run on the window STA.
 use super::{Seen, Tabs};
 use crate::window::Window;
 use std::{
@@ -19,6 +19,7 @@ use windows::{
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
     static STA: bool = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
 }
 
@@ -30,12 +31,14 @@ fn parent(window: &Window) -> Option<HWND> {
 }
 
 pub(super) fn matches(url: &Url) -> bool {
-    !crate::private::is_private()
-        && matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some_and(|h| {
-            let h = h.trim_end_matches('.');
-            h == "techfoundry.in" || h.ends_with(".techfoundry.in")
-        })
+    ENABLED.with(Cell::get) && matches!(url.scheme(), "http" | "https")
+}
+
+fn youtube(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        let host = host.trim_end_matches('.');
+        host == "youtube.com" || host.ends_with(".youtube.com")
+    })
 }
 
 pub(crate) struct Page {
@@ -46,6 +49,8 @@ pub(crate) struct Page {
     failed: Cell<bool>,
     loading: Cell<bool>,
     visible: Cell<bool>,
+    conserve: Cell<bool>,
+    low_target: Cell<Option<bool>>,
     full: Cell<Option<bool>>,
     action: Cell<u32>,
     popup: RefCell<Option<Url>>,
@@ -64,10 +69,7 @@ impl Drop for Page {
 
 impl Page {
     pub(super) fn start(window: &Rc<Window>, url: &Url) -> Option<Rc<Self>> {
-        if crate::private::is_private()
-            || !matches!(url.scheme(), "http" | "https")
-            || !STA.with(|v| *v)
-        {
+        if !matches(url) || !STA.with(|v| *v) {
             return None;
         }
         let hwnd = parent(window)?;
@@ -80,6 +82,8 @@ impl Page {
             failed: Cell::default(),
             loading: Cell::new(true),
             visible: Cell::default(),
+            conserve: Cell::new(youtube(url)),
+            low_target: Cell::default(),
             full: Cell::default(),
             action: Cell::default(),
             popup: RefCell::default(),
@@ -114,7 +118,17 @@ impl Page {
                             Ok(())
                         },
                     ));
-                    if env.CreateCoreWebView2Controller(hwnd, &done).is_err() {
+                    // Never downgrade a private tab to a regular WebView2 controller.
+                    let result = if crate::private::is_private() {
+                        env.cast::<ICoreWebView2Environment10>().and_then(|env| {
+                            let options = env.CreateCoreWebView2ControllerOptions()?;
+                            options.SetIsInPrivateModeEnabled(true)?;
+                            env.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &done)
+                        })
+                    } else {
+                        env.CreateCoreWebView2Controller(hwnd, &done)
+                    };
+                    if result.is_err() {
                         page.fail();
                     }
                     Ok(())
@@ -330,15 +344,23 @@ impl Page {
             }
             if self.visible.replace(show) != show {
                 let _ = c.SetIsVisible(show);
+            }
+            // Apply on first display too, including tabs first loaded in the background.
+            let low = !show || self.conserve.get();
+            if self.low_target.replace(Some(low)) != Some(low) {
                 if let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_19>().ok()) {
-                    let _ = web.SetMemoryUsageTargetLevel(if show {
-                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                    } else {
+                    let _ = web.SetMemoryUsageTargetLevel(if low {
                         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
                     });
                 }
             }
         }
+    }
+    pub(super) fn load_url(&self, url: &Url) -> bool {
+        self.web()
+            .is_some_and(|web| unsafe { web.Navigate(&HSTRING::from(url.as_str())).is_ok() })
     }
     pub(crate) fn can_go(&self, forward: bool) -> bool {
         let Some(w) = self.web() else { return false };
@@ -376,6 +398,9 @@ impl Page {
 }
 
 impl Tabs {
+    pub(crate) fn enable_webview(enabled: bool) {
+        ENABLED.with(|v| v.set(enabled));
+    }
     pub(crate) fn compat(&self) -> Option<Rc<Page>> {
         self.tabs.borrow().get(self.active.get())?.compat.clone()
     }
@@ -444,6 +469,7 @@ impl Tabs {
                     && let Ok(url) = Url::parse(&take_pwstr(source))
                     && matches!(url.scheme(), "http" | "https")
                 {
+                    p.conserve.set(youtube(&url));
                     tab.url = Some(url);
                 }
                 if w.DocumentTitle(&mut title).is_ok() {
@@ -454,7 +480,9 @@ impl Tabs {
                 && let Some(url) = tab.url.clone()
             {
                 tab.has_page = true;
-                if tab.noted.as_ref().is_none_or(|(last, _)| last != &url) {
+                if !crate::private::is_private()
+                    && tab.noted.as_ref().is_none_or(|(last, _)| last != &url)
+                {
                     tab.noted = Some((url.clone(), Instant::now()));
                     self.seen.borrow_mut().push(Seen::Visit {
                         url,

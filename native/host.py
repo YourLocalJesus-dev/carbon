@@ -8,6 +8,9 @@ def integrate(path, source, replace):
         source = replace(source, old, new)
 
     if path == "src/tabs.rs":
+        change('    pub fn get_ready_to_draw(&self) {', '''    pub fn get_ready_to_draw(&self) {
+        #[cfg(windows)]
+        if !self.tabs.borrow().iter().any(|tab| tab.webview.is_some()) { return; }''')
         change("struct Tab {\n    id: TabId,", """struct Tab {
     id: TabId,
     #[cfg(windows)]
@@ -33,6 +36,12 @@ def integrate(path, source, replace):
         let index = self.active.get();
         #[cfg(windows)]
         {
+            // Reuse the controller and its back stack across address-bar navigations.
+            if _compat && self.compat().is_some_and(|p| p.load_url(&url)) {
+                self.is_changed.set(true);
+                self.window.request_redraw();
+                return;
+            }
             let next = if _compat { compat::Page::start(&self.window, &url) } else { None };
             let (last, previous) = {
                 let mut tabs = self.tabs.borrow_mut();
@@ -78,6 +87,10 @@ def integrate(path, source, replace):
     compat_link: Option<Url>,''')
         source += '\n#[cfg(windows)]\nmod compat {\n' + Path(__file__).with_name('webview.rs').read_text("utf8") + '\n}\n'
     if path == "src/browser.rs":
+        entry = 'pub fn run(options: Options) -> Result<(), Box<dyn Error>> {'
+        change(entry, entry + '''
+    #[cfg(windows)]
+    Tabs::enable_webview(!options.is_hidden());''')
         change('        self.tabs.clean_up();', '''        self.tabs.clean_up();
         #[cfg(windows)]
         match self.tabs.update_compat() {
