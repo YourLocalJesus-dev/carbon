@@ -41,6 +41,8 @@ struct Browser {
     dock: gtk::Box,
     report: gtk::TextView,
     mode: gtk::ComboBoxText,
+    selected_report: Cell<Option<usize>>,
+    css: gtk::CssProvider,
     command: gtk::Entry,
     status: gtk::Label,
     context: wk::WebContext,
@@ -148,6 +150,8 @@ impl Browser {
             dock: gtk::Box::new(Vertical, 4),
             report: gtk::TextView::new(),
             mode: gtk::ComboBoxText::new(),
+            selected_report: Cell::new(None),
+            css: gtk::CssProvider::new(),
             command: gtk::Entry::new(),
             status: gtk::Label::new(None),
         });
@@ -323,6 +327,14 @@ impl Browser {
         let weak = Rc::downgrade(tab);
         v.connect_load_changed(move |v, event| {
             let Some(t) = weak.upgrade() else { return };
+            if event == wk::LoadEvent::Started && a.view().as_ref() == Some(v) {
+                a.ticket.set(a.ticket.get() + 1);
+                a.command.set_text("");
+                a.report
+                    .buffer()
+                    .unwrap()
+                    .set_text("Page changed. Run a new inspection.");
+            }
             if event == wk::LoadEvent::Committed {
                 if let Some(url) = web(v) {
                     v.set_background_color(&gdk::RGBA::WHITE);

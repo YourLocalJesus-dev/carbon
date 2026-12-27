@@ -50,14 +50,14 @@ fn palette(index: usize) -> [u32; 4] {
         1 => [0xf4f1fc, 0xe5def7, 0x6042b0, 0xded5f5],
         2 => [0xfff5ee, 0xf6e1d3, 0xa34422, 0xf7d6bd],
         3 => [0xf1f5fd, 0xdce7fa, 0x2d539e, 0xcbdcf5],
-        _ => [0xeff7f5, 0xd6eae5, 0x146559, 0xc4e3dc],
+        _ => [0xf7f9fa, 0xe5edee, 0x10665e, 0xd4e3e3],
     }
     .map(rgb)
 }
 
 const WHITE: u32 = rgb(0xffffff);
 
-const TEXT: u32 = rgb(0x253f47);
+const TEXT: u32 = rgb(0x20333f);
 const EDGE: u32 = rgb(0xd8e2e5);
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
@@ -210,9 +210,16 @@ fn paint_control(h: HWND, dc: HDC, id: usize) {
         let font = SendMessageW(h, WM_GETFONT, 0, 0);
         box_fill(dc, r, bg);
         if tool && !enabled {
-            rounded(dc, r, k(12), WHITE, EDGE);
+            box_fill(dc, rect(k(5), height - k(2), width - k(5), height), accent);
         } else if active {
-            rounded(dc, r, k(18), WHITE, WHITE);
+            rounded(dc, r, k(17), WHITE, EDGE);
+            rounded(
+                dc,
+                rect(k(9), k(10), k(12), height - k(10)),
+                k(3),
+                accent,
+                accent,
+            );
         } else if enabled && (hot || down) && id != SEARCH {
             let c = if down { strip } else { hover };
             rounded(dc, r, k(14), c, c);
@@ -222,15 +229,22 @@ fn paint_control(h: HWND, dc: HDC, id: usize) {
             let n = GetWindowTextW(h, buf.as_mut_ptr(), 256);
             let label = String::from_utf16_lossy(&buf[..n as usize]).replace("&&", "&");
             if tab {
-                let x = k(17);
-                let y = height / 2;
-                let d = k(4);
-                let c = if active { accent } else { rgb(0x8b9fa7) };
-                rounded(dc, rect(x - d, y - d, x + d, y + d), d * 2, c, c);
+                if !active && !hot {
+                    box_fill(
+                        dc,
+                        rect(width - k(1), k(10), width, height - k(10)),
+                        rgb(0xbccacc),
+                    );
+                }
                 text(
                     dc,
                     font,
-                    rect(k(31), 0, width - k(if active { 34 } else { 10 }), height),
+                    rect(
+                        k(if active { 20 } else { 12 }),
+                        0,
+                        width - k(if active { 34 } else { 10 }),
+                        height,
+                    ),
                     &label,
                     color,
                     false,
@@ -347,9 +361,27 @@ pub(super) unsafe extern "system" fn child(
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = std::mem::zeroed();
                 let dc = BeginPaint(h, &mut ps);
-                let saved = SaveDC(dc);
-                paint_control(h, dc, id);
-                RestoreDC(dc, saved);
+                // Present the complete button at once, including selection and text.
+                let mut area: RECT = std::mem::zeroed();
+                GetClientRect(h, &mut area);
+                let mem = CreateCompatibleDC(dc);
+                let bitmap = CreateCompatibleBitmap(dc, area.right, area.bottom);
+                if mem != 0 && bitmap != 0 {
+                    let old = SelectObject(mem, bitmap);
+                    paint_control(h, mem, id);
+                    BitBlt(dc, 0, 0, area.right, area.bottom, mem, 0, 0, SRCCOPY);
+                    SelectObject(mem, old);
+                } else {
+                    let saved = SaveDC(dc);
+                    paint_control(h, dc, id);
+                    RestoreDC(dc, saved);
+                }
+                if bitmap != 0 {
+                    DeleteObject(bitmap);
+                }
+                if mem != 0 {
+                    DeleteDC(mem);
+                }
                 EndPaint(h, &ps);
                 return 0;
             }

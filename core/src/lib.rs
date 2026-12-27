@@ -1,4 +1,5 @@
 pub mod library;
+pub mod reports;
 pub mod session;
 pub mod settings;
 

@@ -60,11 +60,24 @@ impl Tab {
         environment: ICoreWebView2Environment,
         page: &Window,
         proxy: EventLoopProxy<Action>,
+        initial_background: Option<u32>,
     ) -> Result<Self> {
         let parent = HWND(handle(page) as _);
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
             Box::new(move |handler| unsafe {
+                // Set the color before WebView2 creates its first surface. Setting
+                // Controller2 alone can leave a white frame during construction.
+                if let Some(rgb) = initial_background
+                    && let Ok(env) = environment.cast::<ICoreWebView2Environment10>()
+                    && let Ok(options) = env.CreateCoreWebView2ControllerOptions()
+                    && let Ok(colors) = options.cast::<ICoreWebView2ControllerOptions3>()
+                    && colors.SetDefaultBackgroundColor(Self::color(rgb)).is_ok()
+                {
+                    return env
+                        .CreateCoreWebView2ControllerWithOptions(parent, &options, &handler)
+                        .map_err(webview2_com::Error::WindowsError);
+                }
                 environment
                     .CreateCoreWebView2Controller(parent, &handler)
                     .map_err(webview2_com::Error::WindowsError)
@@ -340,16 +353,19 @@ impl Tab {
         }
         Ok(())
     }
+    fn color(rgb: u32) -> COREWEBVIEW2_COLOR {
+        COREWEBVIEW2_COLOR {
+            A: 255,
+            R: (rgb >> 16) as u8,
+            G: (rgb >> 8) as u8,
+            B: rgb as u8,
+        }
+    }
     pub(crate) fn background(&self, rgb: u32) -> Result<()> {
         unsafe {
             self.controller
                 .cast::<ICoreWebView2Controller2>()?
-                .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                    A: 255,
-                    R: (rgb >> 16) as u8,
-                    G: (rgb >> 8) as u8,
-                    B: rgb as u8,
-                })?;
+                .SetDefaultBackgroundColor(Self::color(rgb))?;
         }
         Ok(())
     }

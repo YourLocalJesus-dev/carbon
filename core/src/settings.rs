@@ -68,13 +68,12 @@ impl Options {
             let bg = format!("#{:06x}", self.home_background());
             let ink = if self.0[2] == 2 { "#f6f7fb" } else { ink };
             style.push_str(&format!(
-                "canvas{{display:none}}body{{background:{bg}}}h1,a{{color:{ink};text-shadow:none}}"
+                "body{{background:{bg}}}h1,a{{color:{ink};text-shadow:none}}"
             ));
-            if let (Some(start), Some(end)) = (html.find("<canvas"), html.find("</canvas>")) {
-                html.replace_range(start..end + 9, "");
-            }
-            if let (Some(start), Some(end)) = (html.find("<script>"), html.find("</script>")) {
-                html.replace_range(start..end + 9, "");
+            if let (Some(start), Some(end)) =
+                (html.find(r#"<svg id="alpine""#), html.find("<main>"))
+            {
+                html.replace_range(start..end, "");
             }
         }
         if self.0[3] != 0 {
@@ -242,7 +241,7 @@ mod tests {
             "https://search.brave.com/search?q=a+%26+b"
         );
         assert!(restored.options.home().contains("Search Brave Search"));
-        assert!(!restored.options.home().contains("<canvas"));
+        assert!(!restored.options.home().contains(r#"<svg id="alpine""#));
         assert_eq!(
             restored.resolve("example.org").unwrap().host_str(),
             Some("example.org")

@@ -66,6 +66,54 @@ impl Browser {
         }
         self.mode.set_active(Some(0));
         tools.pack_start(&self.mode, true, true, 0);
+        let reports = gtk::MenuButton::new();
+        reports.set_label("Reports ▾");
+        let menu = gtk::Menu::new();
+        let engine = gtk::MenuItem::with_label("Web Inspector    Shift+F12");
+        let app = self.clone();
+        engine.connect_activate(move |_| app.action("Inspector"));
+        menu.append(&engine);
+        menu.append(&gtk::SeparatorMenuItem::new());
+        let mut group = "";
+        let mut sub = gtk::Menu::new();
+        for (index, report) in carbon_core::reports::ALL.iter().enumerate() {
+            if group != report.group {
+                group = report.group;
+                let item = gtk::MenuItem::with_label(group);
+                sub = gtk::Menu::new();
+                item.set_submenu(Some(&sub));
+                menu.append(&item);
+            }
+            let item = gtk::MenuItem::with_label(report.name);
+            let app = self.clone();
+            item.connect_activate(move |_| app.show_report(index));
+            sub.append(&item);
+        }
+        menu.show_all();
+        reports.set_popup(Some(&menu));
+        tools.pack_start(&reports, false, false, 0);
+        let app = self.clone();
+        self.mode.connect_changed(move |mode| {
+            if let Some(i) = mode.active() {
+                app.selected_report.set(None);
+                app.ticket.set(app.ticket.get() + 1);
+                app.command.set_text("");
+                app.command.set_placeholder_text(Some(match i {
+                    0 | 1 => "CSS selector (default body)",
+                    2 => "Filter resource names",
+                    5 => "Only run JavaScript you understand",
+                    _ => "Run to refresh",
+                }));
+                if i != 5 {
+                    app.inspect()
+                } else {
+                    app.report
+                        .buffer()
+                        .unwrap()
+                        .set_text("Enter a JavaScript expression for this page.")
+                }
+            }
+        });
         self.button(&tools, "Run", "Run");
         self.button(&tools, "×", "Hide tools");
         self.command
@@ -85,6 +133,16 @@ impl Browser {
         }
         shell.pack_start(&self.status, false, false, 0);
         shell.show_all();
+        self.top.set_widget_name("navigation");
+        self.side.set_widget_name("sidebar");
+        self.dock.set_widget_name("inspector");
+        if let Some(screen) = gdk::Screen::default() {
+            gtk::StyleContext::add_provider_for_screen(
+                &screen,
+                &self.css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
         self.dock.hide();
         self.find.hide();
         self.style();
@@ -147,20 +205,9 @@ impl Browser {
             }
         }
         let accent = ["#146559", "#6042b0", "#a34422", "#2d539e"][cfg.palette()];
-        let css = gtk::CssProvider::new();
-        if css
-            .load_from_data(
-                format!("notebook > header tab:checked {{box-shadow:inset 0 -3px {accent};}}")
-                    .as_bytes(),
-            )
-            .is_ok()
-            && let Some(screen) = gdk::Screen::default()
-        {
-            gtk::StyleContext::add_provider_for_screen(
-                &screen,
-                &css,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-            );
+        let css = include_str!("chrome.css").replace("@accent@", accent);
+        if let Err(e) = self.css.load_from_data(css.as_bytes()) {
+            eprintln!("{e}");
         }
     }
     pub fn fullscreen(&self, on: bool) {
@@ -204,16 +251,33 @@ impl Browser {
             }
         }
     }
+    pub(super) fn show_report(self: &Rc<Self>, index: usize) {
+        self.mode.set_active(None);
+        self.selected_report.set(Some(index));
+        self.command.set_text("");
+        self.command.set_placeholder_text(Some(&format!(
+            "Filter {}",
+            carbon_core::reports::ALL[index].name
+        )));
+        self.inspect();
+    }
     fn inspect(self: &Rc<Self>) {
         let Some(v) = self.view() else { return };
         let mode = self.mode.active_text().unwrap_or_default();
         let q = serde_json::to_string(self.command.text().as_str()).unwrap();
-        let js = format!(
-            "decodeURIComponent(({})(\"{}\",{}))",
-            carbon_core::INSPECT_JS,
-            mode,
-            q
-        );
+        let js = if let Some(index) = self.selected_report.get() {
+            format!(
+                "decodeURIComponent({})",
+                carbon_core::reports::ALL[index].script(self.command.text().as_str())
+            )
+        } else {
+            format!(
+                "decodeURIComponent(({})(\"{}\",{}))",
+                carbon_core::INSPECT_JS,
+                mode,
+                q
+            )
+        };
         let a = self.clone();
         let ticket = self.ticket.get() + 1;
         self.ticket.set(ticket);

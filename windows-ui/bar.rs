@@ -103,6 +103,7 @@ const ORDER: &[usize] = &[
     TIMING,
     MEDIA,
     CONSOLE,
+    REPORTS,
     TABS,
     ENTRY,
     RUN,

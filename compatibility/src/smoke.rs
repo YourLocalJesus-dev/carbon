@@ -2,12 +2,13 @@ use super::*;
 use std::time::{Duration, Instant};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 
-fn inspect(t: &Tab, script: &'static str) -> Result<String> {
+fn inspect(t: &Tab, script: &str) -> Result<String> {
     let web = t.web.clone();
+    let script = HSTRING::from(script);
     let (tx, rx) = mpsc::channel();
     ExecuteScriptCompletedHandler::wait_for_async_operation(
         Box::new(move |h| unsafe {
-            web.ExecuteScript(&HSTRING::from(script), &h)
+            web.ExecuteScript(&script, &h)
                 .map_err(webview2_com::Error::WindowsError)
         }),
         Box::new(move |hr, value| {
@@ -287,7 +288,12 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
     assert_eq!(b.bar.input(NEXT), "1 / 1");
     let b = app.browser.as_mut().unwrap();
     b.event(Action::Command(SETTINGS))?;
-    pump(app, 1200);
+    for _ in 0..100 {
+        pump(app, 100);
+        if app.browser.as_ref().unwrap().bar.text() == "carbon://settings" {
+            break;
+        }
+    }
     let b = app.browser.as_mut().unwrap();
     if std::env::var_os("CARBON_PREVIEW_TEST").is_some() {
         let web = b.tab().web.clone();
@@ -351,10 +357,17 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
             .AreDefaultContextMenusEnabled(&mut on)?;
         assert!(on.as_bool());
     }
+    println!(
+        "Home dimensions {}",
+        inspect(
+            b.tab(),
+            "[innerWidth,document.documentElement.scrollWidth,document.getElementById('alpine')?.getBoundingClientRect().width,document.querySelectorAll('nav a').length,document.querySelectorAll('script,canvas').length]"
+        )?
+    );
     assert_eq!(
         inspect(
             b.tab(),
-            "document.querySelectorAll('nav a').length===5 && document.documentElement.scrollWidth<=innerWidth && document.querySelector('canvas').getContext('2d').getImageData(10,10,1,1).data[3]===255"
+            "document.querySelectorAll('nav a').length===5 && document.documentElement.scrollWidth<=innerWidth && Math.abs(document.querySelector('#alpine').getBoundingClientRect().width-innerWidth)<1 && !document.querySelector('script,canvas')"
         )?,
         "true"
     );
@@ -377,6 +390,19 @@ fn local_checks(app: &mut App, pump: &mut impl FnMut(&mut App, u64)) -> Result<(
             }),
         )?;
     }
+    for report in carbon_core::reports::ALL.iter() {
+        let js = format!("decodeURIComponent({})", report.script(""));
+        let result = inspect(b.tab(), &js)?;
+        assert!(
+            result.contains(report.name) && !result.contains("Report unavailable"),
+            "{}: {result}",
+            report.name
+        );
+    }
+    println!(
+        "All {} report commands returned valid snapshots",
+        carbon_core::reports::ALL.len()
+    );
     let initial = b.page.inner_size();
     b.event(Action::Command(TOOLS))?;
     assert!(b.page.inner_size().height < initial.height);

@@ -68,6 +68,39 @@ pub fn run(app: &Rc<Browser>) {
         b.text(&b.start_iter(), &b.end_iter(), false)
             .is_some_and(|s| s.contains("h1"))
     });
+    let heading = carbon_core::reports::ALL
+        .iter()
+        .position(|r| r.name == "Heading outline")
+        .unwrap();
+    app.show_report(heading);
+    wait("DevTools heading report", || {
+        let b = app.report.buffer().unwrap();
+        b.text(&b.start_iter(), &b.end_iter(), false)
+            .is_some_and(|s| s.contains("Heading outline") && s.contains("orchid"))
+    });
+    // Run every report in WebKit against the local page, without relying on
+    // engine-specific console output or touching the user's browsing data.
+    let calls = carbon_core::reports::ALL
+        .iter()
+        .map(|r| fmt_report(r))
+        .collect::<Vec<_>>()
+        .join(",\n");
+    let js = format!("[{calls}].every(Boolean)");
+    let result = Rc::new(Cell::new(None));
+    let slot = result.clone();
+    app.view().unwrap().evaluate_javascript(
+        &js,
+        None,
+        None,
+        gio::Cancellable::NONE,
+        move |value| {
+            slot.set(Some(value.is_ok_and(|v| v.to_string() == "true")));
+        },
+    );
+    wait("DevTools report catalog executed", || {
+        result.get().is_some()
+    });
+    assert_eq!(result.get(), Some(true));
     app.action("Settings");
     wait("internal settings", || {
         app.view()
@@ -98,4 +131,12 @@ pub fn run(app: &Rc<Browser>) {
     assert!(app.view().unwrap().is_muted());
     app.checkpoint(true);
     println!("PASS ten tabs, wraparound, mute, zoom, find, bookmarks, history and checkpoint");
+}
+
+fn fmt_report(report: &carbon_core::reports::Report) -> String {
+    format!(
+        "(s=>s.includes('{}')&&!s.includes('Report unavailable'))(decodeURIComponent({}))",
+        report.name,
+        report.script("")
+    )
 }

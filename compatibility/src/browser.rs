@@ -89,6 +89,9 @@ impl Browser {
         Ok(())
     }
     pub(crate) fn select(&mut self, index: usize) -> Result<()> {
+        self.activate(index, false)
+    }
+    fn activate(&mut self, index: usize, address_focus: bool) -> Result<()> {
         if index >= self.tabs.len() {
             return Ok(());
         }
@@ -100,6 +103,10 @@ impl Browser {
                 self.env.clone(),
                 &self.page,
                 self.proxy.clone(),
+                saved
+                    .url
+                    .is_none()
+                    .then(|| self.bar.settings.options.home_background()),
             )?;
             tab.saved = saved.clone();
             if saved.muted {
@@ -135,9 +142,13 @@ impl Browser {
         }
         self.active = index;
         self.checkpoint(false);
-        self.bar.focus();
-        self.tab().focus()?;
-        self.refresh(true)
+        self.refresh(true)?;
+        if address_focus {
+            self.bar.edit();
+        } else {
+            self.tab().focus()?;
+        }
+        Ok(())
     }
     pub(crate) fn restore(&mut self, previous: Snapshot) -> Result<()> {
         self.tabs
@@ -154,16 +165,14 @@ impl Browser {
             self.env.clone(),
             &self.page,
             self.proxy.clone(),
+            url.is_none()
+                .then(|| self.bar.settings.options.home_background()),
         )?;
         let mut tab = tab;
         tab.saved.url = url.clone().filter(library::safe);
         tab.navigate(self.bar.settings.options, url.as_ref())?;
         self.tabs.push(Slot::Live(tab));
-        self.select(self.tabs.len() - 1)?;
-        if url.is_none() {
-            self.bar.edit()
-        }
-        Ok(())
+        self.activate(self.tabs.len() - 1, url.is_none())
     }
     pub(crate) fn find_action(&mut self, cmd: usize) -> Result<()> {
         if cmd == SEARCH && !self.bar.finding {
@@ -295,6 +304,7 @@ impl Browser {
                     self.env.clone(),
                     &self.page,
                     self.proxy.clone(),
+                    None,
                 )?;
                 t.saved = self.tabs[i].saved().clone();
                 t.crashed = true;
@@ -366,6 +376,7 @@ impl Browser {
                         self.env.clone(),
                         &self.page,
                         self.proxy.clone(),
+                        None,
                     )?;
                     unsafe {
                         request.0.SetNewWindow(&tab.web)?;

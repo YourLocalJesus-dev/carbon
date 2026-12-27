@@ -7,20 +7,28 @@ pub const NETWORK: usize = 53;
 pub const TIMING: usize = 54;
 pub const MEDIA: usize = 55;
 pub const CONSOLE: usize = 56;
-pub const TABS: usize = 57;
-pub const ENTRY: usize = 58;
-pub const RUN: usize = 59;
-pub const OUTPUT: usize = 60;
-pub const RESULTS: usize = 61;
-pub const DISMISS: usize = 62;
-pub const FILTER: usize = 63;
+pub const REPORTS: usize = 57;
+pub const TABS: usize = 58;
+pub const ENTRY: usize = 59;
+pub const RUN: usize = 60;
+pub const OUTPUT: usize = 61;
+pub const RESULTS: usize = 62;
+pub const DISMISS: usize = 63;
+pub const FILTER: usize = 68;
 pub const DUPLICATE: usize = 64;
 pub const MOVE_LEFT: usize = 65;
 pub const MOVE_RIGHT: usize = 66;
 pub const ENGINE_TOOLS: usize = 67;
 
-const LABELS: [&str; 7] = [
-    "Elements", "Styles", "Network", "Timing", "Media", "Console", "Tabs",
+const LABELS: [&str; 8] = [
+    "Elements",
+    "Styles",
+    "Network",
+    "Timing",
+    "Media",
+    "Console",
+    "Reports ▾",
+    "Tabs",
 ];
 
 #[derive(Default)]
@@ -29,6 +37,7 @@ pub struct Dock {
     last: usize,
     ticket: u64,
     indices: Vec<usize>,
+    report: usize,
 }
 pub enum Request {
     Done,
@@ -36,6 +45,52 @@ pub enum Request {
     Inspect(u64, String),
 }
 impl Bar {
+    fn pick_report(&self) -> Option<usize> {
+        // TrackPopupMenu owns neither the root nor its submenus.
+        unsafe {
+            let menu = CreatePopupMenu();
+            const ENGINE: usize = 0x7000;
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                ENGINE,
+                wide("Engine tools\tShift+F12").as_ptr(),
+            );
+            AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+            let mut group = "";
+            let mut sub = 0;
+            for (i, item) in carbon_core::reports::ALL.iter().enumerate() {
+                if item.group != group {
+                    group = item.group;
+                    sub = CreatePopupMenu();
+                    AppendMenuW(menu, MF_POPUP, sub as usize, wide(group).as_ptr());
+                }
+                let flags = if self.dock.mode == REPORTS && self.dock.report == i {
+                    MF_CHECKED
+                } else {
+                    MF_STRING
+                };
+                AppendMenuW(sub, flags, i + 1, wide(item.name).as_ptr());
+            }
+            let mut r: RECT = std::mem::zeroed();
+            GetWindowRect(self.controls[REPORTS], &mut r);
+            let cmd = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_NONOTIFY,
+                r.left,
+                r.bottom,
+                0,
+                self.parent,
+                std::ptr::null_mut(),
+            );
+            DestroyMenu(menu);
+            if cmd as usize == ENGINE {
+                send(ENGINE_TOOLS);
+                return None;
+            }
+            (cmd as usize).checked_sub(1)
+        }
+    }
     fn create_dock(&mut self) {
         if self.controls[ENTRY] != 0 {
             return;
@@ -99,7 +154,9 @@ impl Bar {
         let x = self.rail + 6;
         let width = (w - x - 6).max(80);
         let y = h - height;
-        let step = width / 8;
+        let columns = if width < 755 { 5 } else { 9 };
+        let step = width / columns;
+        let header = if columns == 5 { 64 } else { 34 };
         for id in ELEMENTS..=DISMISS {
             let visible = open
                 && match id {
@@ -110,16 +167,26 @@ impl Bar {
             let control = self.controls[id];
             if visible {
                 match id {
-                    ENTRY => self.place(control, x + 3, y + 35, width - 84, 26),
-                    RUN => self.place(control, x + width - 77, y + 33, 74, 30),
-                    OUTPUT | RESULTS => {
-                        self.place(control, x + 3, y + 66, width - 6, (height - 71).max(1))
-                    }
+                    ENTRY => self.place(control, x + 3, y + header + 1, width - 84, 26),
+                    RUN => self.place(control, x + width - 77, y + header - 1, 74, 30),
+                    OUTPUT | RESULTS => self.place(
+                        control,
+                        x + 3,
+                        y + header + 32,
+                        width - 6,
+                        (height - header - 37).max(1),
+                    ),
                     _ => {
-                        let i = if id == DISMISS { 7 } else { id - ELEMENTS };
-                        self.place(control, x + step * i as i32, y + 2, step - 1, 29);
+                        let i = if id == DISMISS { 8 } else { id - ELEMENTS } as i32;
+                        self.place(
+                            control,
+                            x + step * (i % columns),
+                            y + 2 + 30 * (i / columns),
+                            step - 1,
+                            29,
+                        );
                         unsafe {
-                            EnableWindow(control, (id != mode) as i32);
+                            EnableWindow(control, (id != mode || id == REPORTS) as i32);
                         }
                     }
                 }
@@ -209,13 +276,24 @@ impl Bar {
             FILTER | RUN => old,
             _ => cmd,
         };
-        if mode != old {
+        if cmd == REPORTS {
+            let Some(index) = self.pick_report() else {
+                return Request::Done;
+            };
+            self.dock.report = index;
+        }
+        if mode != old || cmd == REPORTS {
             self.create_dock();
             self.dock.mode = mode;
             if mode != TABS {
                 self.dock.last = mode;
             }
+            let report_hint = format!(
+                "Filter {} results",
+                carbon_core::reports::ALL[self.dock.report].name
+            );
             let cue = match mode {
+                REPORTS => report_hint.as_str(),
                 ELEMENTS | STYLES => "CSS selector (default body)",
                 NETWORK => "Filter resource names",
                 CONSOLE => "JavaScript in this page • never run code you don’t understand",
@@ -286,6 +364,12 @@ impl Bar {
         }
         unsafe {
             SetWindowTextW(self.controls[OUTPUT], wide("Reading page…").as_ptr());
+        }
+        if mode == REPORTS {
+            return Request::Inspect(
+                self.dock.ticket,
+                carbon_core::reports::ALL[self.dock.report].script(&query),
+            );
         }
         let escaped = url::form_urlencoded::byte_serialize(query.as_bytes())
             .collect::<String>()
