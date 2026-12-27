@@ -3,11 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import struct
 import shutil
 import subprocess
 import sys
-import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -26,38 +24,7 @@ def git(*args):
 
 
 def icon():
-    # Carbon's three facets, also used by core/src/newtab.html.
-    facets = [
-        [(50,13),(42,22),(15,22),(7,13),(19,3),(39,3)],
-        [(5,16),(14,26),(5,36),(0,30),(0,22)],
-        [(7,39),(15,30),(42,30),(50,39),(39,49),(19,49)],
-    ]
-    def inside(x,y,polygon):
-        return sum((b > y) != (d > y) and x < (c-a)*(y-b)/(d-b)+a
-                   for (a,b),(c,d) in zip(polygon,polygon[1:]+polygon[:1]))%2
-    def pixel(x,y):
-        if max(abs(x-25)-23,0)**2+max(abs(y-26)-23,0)**2>100:
-            return bytes(4)
-        if inside(x,y,facets[0]):
-            return bytes.fromhex("8de9d7ff")
-        if any(inside(x,y,p) for p in facets[1:]):
-            return bytes.fromhex("ffffffff")
-        return bytes.fromhex("143740ff")
-    def chunk(tag,data):
-        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
-    def png(size):
-        rows = b"".join(b"\0"+b"".join(pixel((x+.5)*66/size-8,(y+.5)*66/size-7)
-                          for x in range(size)) for y in range(size))
-        return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,6,0,0,0))
-                +chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b""))
-    sizes = [16,24,32,48,64,128,256]
-    directory = struct.pack("<HHH",0,1,len(sizes))
-    data = b""
-    for size in sizes:
-        part=png(size)
-        directory+=struct.pack("<BBBBHHII",size%256,size%256,0,0,1,32,len(part),6+16*len(sizes)+len(data))
-        data+=part
-    return directory+data
+    return (HERE / 'carbon.ico').read_bytes()
 
 
 def replace(text,old,new):
