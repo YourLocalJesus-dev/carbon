@@ -66,6 +66,15 @@ For Phase 1 startup checks, run `./native/tests/startup.ps1` from the repository
 
 Before the Phase 1 fixes, the three runs took 3,450, 1,176 and 1,147 ms. Median idle CPU was 0.78% of one core (range 0.59–5.46%) and median working set was 141.6 MiB. Recheck on the same machine before drawing conclusions about small changes.
 
+Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
+
+To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
+
+```powershell
+rustc --edition 2024 --test native/shortcuts.rs -o .local/keys-test.exe
+& ./.local/keys-test.exe
+```
+
 One run on the development PC, in MiB across Carbon and its WebView2 children. The playback test repeated a muted 320-pixel-wide clip and recorded 1,435 frames. It used the same release executable verified against the installed copy. HD video can use more memory.
 
 | Test | Peak private | Final private | Peak summed working set | Final summed working set |

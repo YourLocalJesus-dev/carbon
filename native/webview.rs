@@ -332,32 +332,52 @@ impl Page {
     }
 
     fn display(&self, show: bool, bounds: (i32, i32, i32, i32)) {
+        // Skip COM AddRef/Release on unchanged tabs. Hidden tabs only need
+        // updated bounds when they are shown again.
+        let low = !show || self.conserve.get();
+        let resize = show && self.bounds.get() != Some(bounds);
+        if !resize && self.visible.get() == show && self.low_target.get() == Some(low) {
+            return;
+        }
         let Some(c) = self.controller.borrow().clone() else {
             return;
         };
         unsafe {
-            if show && self.bounds.replace(Some(bounds)) != Some(bounds) {
+            if resize {
                 let (left, top, right, bottom) = bounds;
-                let _ = c.SetBounds(RECT {
+                if c.SetBounds(RECT {
                     left,
                     top,
                     right,
                     bottom,
-                });
+                })
+                .is_err()
+                {
+                    return;
+                }
+                self.bounds.set(Some(bounds));
             }
-            if self.visible.replace(show) != show {
-                let _ = c.SetIsVisible(show);
+            if self.visible.get() != show {
+                if c.SetIsVisible(show).is_err() {
+                    return;
+                }
+                self.visible.set(show);
             }
             // Apply on first display too, including tabs first loaded in the background.
-            let low = !show || self.conserve.get();
-            if self.low_target.replace(Some(low)) != Some(low) {
+            if self.low_target.get() != Some(low) {
                 if let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_19>().ok()) {
-                    let _ = web.SetMemoryUsageTargetLevel(if low {
-                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-                    } else {
-                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                    });
+                    if web
+                        .SetMemoryUsageTargetLevel(if low {
+                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                        } else {
+                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
                 }
+                self.low_target.set(Some(low));
             }
         }
     }
