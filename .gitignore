@@ -1,18 +1,10 @@
 /.local/
-/core/target/
-/desktop/target/
-/compatibility/target/
-/linux/target/
 __pycache__/
 *.pdb
 *.exe
-!/website/public/Installer.exe
-/website/node_modules/
-/website/dist/
 *.log
 .env
 .env.*
-!.env.example
 /.vs/
 /profiles/
 /WebView2/
@@ -22,3 +14,4 @@ __pycache__/
 /settings.txt
 /dist/
 /website/
+!.env.example

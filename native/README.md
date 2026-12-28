@@ -1,12 +1,12 @@
 # Carbon Native
 
-This experimental edition uses a Rust browser shell, a modified Servo engine and a separate JavaScript engine. It has its own tabs, site tiles, filter lists, history and settings. Existing Carbon profiles and the WebView2 DevTools panel are separate. Use test pages and avoid private data, passwords and financial sites.
+This experimental edition uses a Rust browser shell, a modified Servo engine and a separate JavaScript engine. It has its own tabs, site tiles, filter lists, history and settings. WebView2 handles websites by default. Use test pages and avoid private data, passwords and financial sites.
 
 ## Install on Windows
 
 Open `dist/native/Installer.exe` on the machine where you built it. The installer includes the optimized x64 browser, filter lists, licenses and modified SVG source. You do not need Rust or Python to run the installed copy. Close Carbon Native first. Launch **Carbon Native** from Start after installation. Use Windows Settings → Apps → Installed apps to uninstall. Your browsing profile stays in place.
 
-The installer is unsigned and Windows may show a publisher warning. Check the SHA-256 against `Installer.exe.sha256` before sharing the file. The separate `dist/Installer.exe` installs Carbon Compatibility.
+The installer is unsigned and Windows may show a publisher warning. Check the SHA-256 against `Installer.exe.sha256` before sharing the file.
 
 ## WebGL on Windows
 

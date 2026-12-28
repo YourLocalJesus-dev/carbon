@@ -1,4 +1,4 @@
-"""Prepare Carbon Native from a pinned Rust browser checkout, without editing Carbon's other hosts."""
+"""Prepare Carbon Native from a pinned Rust browser checkout."""
 import hashlib
 import json
 import os
@@ -9,8 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-OPENGL = "--opengl" in sys.argv
-SOURCE = ROOT / (".local/carbon-gl" if OPENGL else ".local/upstream")
+SOURCE = ROOT / ".local/upstream"
 TARGET = ROOT / ".local/upstream/target"
 PREVIOUS = "23ec5f6c574c6c670c839f2a8b0b312a6c4f6e50"
 REV = "e58fa355d0a5ce4626c8d88d5cbb0685f9652806"
@@ -136,9 +135,6 @@ def stage(output):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SOURCE / name, dest)
     modified_paths = [SVG, SERVO]
-    if OPENGL:
-        modified_paths = [name for name in json.loads((SOURCE/".git/carbon-generated.json").read_text("utf8"))
-                          if name.startswith("engine/")]
     for path in modified_paths:
         modified = output / "notices" / path
         modified.parent.mkdir(parents=True, exist_ok=True)
@@ -146,8 +142,7 @@ def stage(output):
     (output / "notices/SOURCE.txt").write_text(
         f"Carbon Native is based on Sanderling.\n{REMOTE}\nRevision {REV}\n"
         f"Servo base: https://github.com/sanderlingbrowser/sanderling/tree/{REV}/engine\n"
-        "Modified MPL-2.0 sources are included under notices/engine.\n" +
-        ("OpenGL components adapted from Servo 0.9.0 on crates.io.\n" if OPENGL else ""),
+        "Modified MPL-2.0 sources are included under notices/engine.\n",
         encoding="utf8")
     shutil.copytree(SOURCE / "lists", output / "lists", dirs_exist_ok=True)
 
@@ -203,14 +198,7 @@ def main():
         raise SystemExit("Unexpected engine revision; leave this checkout intact.")
     # Read pristine files from Git and fail closed if local edits would be lost.
     import io, tarfile
-    extras = []
-    if OPENGL:
-        import webgl
-        stock = webgl.sources()
-        extras = ["engine/servo-script-bindings/webidls/WebGL2RenderingContext.webidl",
-                  "engine/servo-webgl", "engine/servo-canvas-traits/webgl.rs",
-                  "engine/servo-script/dom/webgl", "engine/servo-paint", "engine/servo-paint-api"]
-    archive=git("archive",REV,"Cargo.toml","Cargo.lock","build.rs","src",SVG,SERVO,*extras)
+    archive=git("archive",REV,"Cargo.toml","Cargo.lock","build.rs","src",SVG,SERVO)
     stamp=SOURCE/".git/carbon-generated.json"
     previous=json.loads(stamp.read_text("utf8")) if stamp.exists() else {}
     def digest(text):
@@ -226,8 +214,6 @@ def main():
             new=original if entry.name.startswith("engine/") and entry.name not in (SVG,SERVO) else adapt(entry.name,original)
             import host
             new=host.integrate(entry.name,new,replace)
-            if OPENGL:
-                new=webgl.bridge(entry.name,new,stock)
             if new==original and entry.name not in previous:
                 continue
             dest=SOURCE/entry.name

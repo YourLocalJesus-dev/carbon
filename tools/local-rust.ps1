@@ -1,5 +1,0 @@
-$env:CARGO_HOME = "$PSScriptRoot\..\.local\cargo"
-$env:RUSTUP_HOME = "$PSScriptRoot\..\.local\rustup"
-$env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
-$env:PATH = "$(rustc --print sysroot)\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained;$env:PATH"
-$env:PATH = "$PSScriptRoot\..\.local\mingw64\bin;$env:PATH"
