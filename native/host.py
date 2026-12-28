@@ -7,7 +7,32 @@ def integrate(path, source, replace):
         nonlocal source
         source = replace(source, old, new)
 
+    if path == "src/ad_block/mod.rs":
+        change("    loaded: Mutex<Loaded>,", """    loaded: Mutex<Loaded>,
+    pending_lists: Mutex<Option<lists::Folders>>,""")
+    if path == "src/ad_block/lists.rs":
+        change("/// Reads the lists on another thread.", """/// WebView2 does not use Servo filters. Start the existing worker before
+/// constructing the first Servo view, preserving its first-request barrier.
+pub fn defer(blocker: &Arc<AdBlocker>, folders: &Folders) {
+    *super::lock(&blocker.pending_lists) = Some(folders.clone());
+}
+
+pub fn activate(blocker: &Arc<AdBlocker>) {
+    let pending = super::lock(&blocker.pending_lists).take();
+    if let Some(folders) = pending {
+        load(blocker, &folders);
+    }
+}
+
+/// Reads the lists on another thread.""")
+        change('                    Ok(true) => blocker.set_filters(folders.read()),',
+               '''                    Ok(true) if super::lock(&blocker.pending_lists).is_none() => {
+                        blocker.set_filters(folders.read());
+                    }
+                    Ok(true) => {}''')
     if path == "src/tabs.rs":
+        entry = '    fn prepare(&self, builder: WebViewBuilder) -> WebViewBuilder {'
+        change(entry, entry + '\n        sanderling::ad_block::lists::activate(&self.ad_blocker);')
         change('    pub fn get_ready_to_draw(&self) {', '''    pub fn get_ready_to_draw(&self) {
         #[cfg(windows)]
         if !self.tabs.borrow().iter().any(|tab| tab.webview.is_some()) { return; }''')
@@ -89,6 +114,37 @@ def integrate(path, source, replace):
             name = "compat" if module == "webview" else module
             source += f'\n#[cfg(windows)]\npub(crate) mod {name} {{\n' + Path(__file__).with_name(module+'.rs').read_text("utf8") + '\n}\n'
     if path == "src/browser.rs":
+        change('    lists::load(&ad_blocker, &list_folders);', '''    if cfg!(windows) && !options.is_hidden() && extensions.ids().is_empty() {
+        lists::defer(&ad_blocker, &list_folders);
+    } else {
+        lists::load(&ad_blocker, &list_folders);
+    }''')
+        # Windows can expose the default white client area while Servo starts.
+        change('.with_visible(!options.is_hidden() && !options.left_monitor)',
+               '.with_visible(!cfg!(windows) && !options.is_hidden() && !options.left_monitor)')
+        change('if options.left_monitor && !options.is_hidden() {',
+               'if !cfg!(windows) && options.left_monitor && !options.is_hidden() {')
+        change('    fn measurement(', '''    #[cfg(windows)]
+    fn reveal(&mut self, options: &Options) {
+        if !options.is_hidden() {
+            self.update_start_page();
+            self.draw();
+            self.window.set_visible(true);
+            self.window.request_redraw();
+        }
+    }
+
+    fn measurement(''')
+        change('            Ok(window) => self.windows.push(window),', '''            Ok(mut window) => {
+                #[cfg(windows)]
+                window.reveal(&self.options);
+                self.windows.push(window);
+            },''')
+        change('            Ok(window) => {\n                self.shared = Some(window.shared.clone());',
+               '''            Ok(mut window) => {
+                #[cfg(windows)]
+                window.reveal(&self.options);
+                self.shared = Some(window.shared.clone());''')
         entry = 'pub fn run(options: Options) -> Result<(), Box<dyn Error>> {'
         change(entry, entry + '''
     #[cfg(windows)]

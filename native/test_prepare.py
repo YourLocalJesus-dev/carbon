@@ -11,13 +11,30 @@ def read(name):
 
 
 class PreparedBrowser(unittest.TestCase):
+    def test_first_paint(self):
+        browser = read("src/browser.rs")
+        reveal = browser.split("fn reveal(", 1)[1].split("fn measurement(", 1)[0]
+        self.assertLess(reveal.index("self.draw()"), reveal.index("set_visible(true)"))
+        self.assertEqual(browser.count("window.reveal(&self.options)"), 2)
+        tabs = read("src/tabs.rs")
+        self.assertIn("active && self.content_started.get()", tabs)
+        self.assertIn("SetDefaultBackgroundColor", tabs)
+
+    def test_servo_lists_start_before_page_creation(self):
+        browser = read("src/browser.rs")
+        self.assertIn("!options.is_hidden() && extensions.ids().is_empty()", browser)
+        self.assertIn("lists::defer(&ad_blocker, &list_folders)", browser)
+        prepare_view = read("src/tabs.rs").split("fn prepare(&self, builder:", 1)[1]
+        self.assertLess(prepare_view.index("lists::activate"), prepare_view.index("builder.hidpi_scale_factor"))
+        self.assertIn("pending_lists).take()", read("src/ad_block/lists.rs"))
+
     def test_webview_host(self):
         tabs = read("src/tabs.rs")
         self.assertIn('ENABLED.with(Cell::get) && matches!(url.scheme(), "http" | "https")', tabs)
         self.assertIn('Tabs::enable_webview(!options.is_hidden())', read("src/browser.rs"))
         self.assertIn("options.SetIsInPrivateModeEnabled(true)?", tabs)
         self.assertIn("p.load_url(&url)", tabs)
-        self.assertIn("!show || self.conserve.get()", tabs)
+        self.assertIn("!active || self.conserve.get()", tabs)
         self.assertIn('self.tabs.fit_compat(', read("src/browser.rs"))
         self.assertIn('("e", _) if modifiers == command_shift => self.tabs.switch_engine()', read("src/browser.rs"))
         self.assertIn('name = "webview2-com"', read("Cargo.lock"))

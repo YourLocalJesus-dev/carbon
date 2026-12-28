@@ -53,6 +53,8 @@ pub(crate) struct Page {
     retried: Cell<bool>,
     loading: Cell<bool>,
     visible: Cell<bool>,
+    content_started: Cell<bool>,
+    background_restored: Cell<bool>,
     conserve: Cell<bool>,
     low_target: Cell<Option<bool>>,
     full: Cell<Option<bool>>,
@@ -89,6 +91,8 @@ impl Page {
             retried: Cell::default(),
             loading: Cell::new(true),
             visible: Cell::default(),
+            content_started: Cell::default(),
+            background_restored: Cell::default(),
             conserve: Cell::new(youtube(url)),
             low_target: Cell::default(),
             full: Cell::default(),
@@ -126,14 +130,28 @@ impl Page {
                         },
                     ));
                     // Never downgrade a private tab to a regular WebView2 controller.
-                    let result = if crate::private::is_private() {
-                        env.cast::<ICoreWebView2Environment10>().and_then(|env| {
+                    let private = crate::private::is_private();
+                    let result = match env.cast::<ICoreWebView2Environment10>() {
+                        Ok(env) => (|| -> windows::core::Result<()> {
                             let options = env.CreateCoreWebView2ControllerOptions()?;
-                            options.SetIsInPrivateModeEnabled(true)?;
+                            if private {
+                                options.SetIsInPrivateModeEnabled(true)?;
+                            }
+                            if let Ok(colors) = options.cast::<ICoreWebView2ControllerOptions3>() {
+                                let theme =
+                                    page.window.theme().unwrap_or(winit::window::Theme::Light);
+                                let [r, g, b, _] = crate::strip::colors(theme).front.components;
+                                let _ = colors.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                                    A: 255,
+                                    R: (r * 255.).round() as u8,
+                                    G: (g * 255.).round() as u8,
+                                    B: (b * 255.).round() as u8,
+                                });
+                            }
                             env.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &done)
-                        })
-                    } else {
-                        env.CreateCoreWebView2Controller(hwnd, &done)
+                        })(),
+                        Err(e) if private => Err(e),
+                        Err(_) => env.CreateCoreWebView2Controller(hwnd, &done),
                     };
                     if result.is_err() {
                         page.fail();
@@ -221,11 +239,34 @@ impl Page {
                     }
                 }
             );
+            // Keep a fresh controller hidden during DNS and the initial blank page.
+            // Restore normal document colors once the first DOM is available.
+            listen!(
+                web,
+                add_ContentLoading,
+                ContentLoadingEventHandler,
+                |p, _args| {
+                    p.content_started.set(true);
+                    p.changed();
+                }
+            );
+            if let Ok(v2) = web.cast::<ICoreWebView2_2>() {
+                listen!(
+                    v2,
+                    add_DOMContentLoaded,
+                    DOMContentLoadedEventHandler,
+                    |p, _args| {
+                        p.restore_background();
+                    }
+                );
+            }
             listen!(
                 web,
                 add_NavigationCompleted,
                 NavigationCompletedEventHandler,
                 |p, _args| {
+                    p.content_started.set(true);
+                    p.restore_background();
                     p.loading.set(false);
                     p.changed();
                 }
@@ -331,11 +372,30 @@ impl Page {
         Ok(())
     }
 
-    fn display(&self, show: bool, bounds: (i32, i32, i32, i32)) {
+    fn restore_background(&self) {
+        if self.background_restored.replace(true) {
+            return;
+        }
+        if let Some(c) = self.controller.borrow().as_ref()
+            && let Ok(colors) = c.cast::<ICoreWebView2Controller2>()
+        {
+            unsafe {
+                let _ = colors.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                    A: 255,
+                    R: 255,
+                    G: 255,
+                    B: 255,
+                });
+            }
+        }
+    }
+
+    fn display(&self, active: bool, bounds: (i32, i32, i32, i32)) {
+        let show = active && self.content_started.get();
         // Skip COM AddRef/Release on unchanged tabs. Hidden tabs only need
         // updated bounds when they are shown again.
-        let low = !show || self.conserve.get();
-        let resize = show && self.bounds.get() != Some(bounds);
+        let low = !active || self.conserve.get();
+        let resize = active && self.bounds.get() != Some(bounds);
         if !resize && self.visible.get() == show && self.low_target.get() == Some(low) {
             return;
         }

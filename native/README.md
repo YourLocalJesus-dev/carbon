@@ -66,6 +66,10 @@ For Phase 1 startup checks, run `./native/tests/startup.ps1` from the repository
 
 Before the Phase 1 fixes, the three runs took 3,450, 1,176 and 1,147 ms. Median idle CPU was 0.78% of one core (range 0.59–5.46%) and median working set was 141.6 MiB. Recheck on the same machine before drawing conclusions about small changes.
 
+After deferring Servo filter parsing and painting before showing the window, three launches on the same PC took 1,241, 1,070 and 1,049 ms. Median idle CPU was 0.39% of one core and median working set was 125.1 MiB. The filter worker starts before creating the first Servo view. Hidden jobs and sessions with extensions retain eager loading.
+
+Run `./native/tests/flash.ps1 -Exe .local/upstream/target/release/carbon-native.exe` with the desktop visible. The test opens a private window and delays a dark local page for two seconds. It checks a single client-area pixel when the test window covers it. The previous release showed white in 30 of 116 samples, and this release showed white in 0 of 96 samples. This check does not cover every frame, website or display.
+
 Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
 
 To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
