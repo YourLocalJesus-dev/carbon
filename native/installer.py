@@ -48,8 +48,10 @@ def main():
     setup = DIST / "Installer.exe"
     checksum = hashlib.sha256(setup.read_bytes()).hexdigest()
     (DIST / "Installer.exe.sha256").write_text(f"{checksum}  Installer.exe\n", encoding="ascii")
-    site = prepare.ROOT / "website/public"
-    if site.is_dir():
+    site = prepare.ROOT.parent / "website/public"
+    if site.is_dir() and (site.parent / "package.json").is_file() and json.loads(
+        (site.parent / "package.json").read_text("utf8")
+    ).get("name") == "carbon-website":
         shutil.copy2(setup, site)
         shutil.copy2(DIST / "Installer.exe.sha256", site)
     print(setup, checksum)
