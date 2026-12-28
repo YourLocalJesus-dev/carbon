@@ -51,10 +51,10 @@ To produce the installer, install Inno Setup 6 and cargo-about 0.9.3, then run t
 
 ```powershell
 python -B native/installer.py
-./native/tests/installer.ps1 -YouTube -TechFoundry
+./native/tests/installer.ps1 -YouTube -TechFoundry -Stability
 ```
 
-The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. It skips installation if Carbon Native is already installed. The optional `-YouTube` test needs Node.js 22.4 or newer and WebView2. A temporary profile exposes a loopback debugging port to measure progress and decoded frames on a muted looping clip. Logs and samples stay under `.local/native-smoke`. The counters follow Carbon and its WebView2 children. Private working set excludes shared pages, while summed working set can count them more than once. Consent screens, network issues and regional playback restrictions can affect the live checks.
+The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. The test uses a separate registration and skips shortcuts to preserve existing installations. Add `-Stability` for ten tabs, crash recovery and private profile checks. Use `-PlaybackRuns 2` to repeat playback in separate profiles. Include `-YouTube` to also check the home page. Playback needs Node.js 22.4 or newer and WebView2. A temporary profile exposes a loopback debugging port to measure progress and decoded frames on a muted looping clip. Logs and samples stay under `.local/native-smoke`. The counters follow Carbon and its WebView2 children. Private working set excludes shared pages, while summed working set can count them more than once. Consent screens, network issues and regional playback restrictions can affect the live checks.
 
 The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
 
@@ -79,13 +79,22 @@ rustc --edition 2024 --test native/shortcuts.rs -o .local/keys-test.exe
 & ./.local/keys-test.exe
 ```
 
-One run on the development PC, in MiB across Carbon and its WebView2 children. The playback test repeated a muted 320-pixel-wide clip and recorded 1,435 frames. It used the same release executable verified against the installed copy. HD video can use more memory.
+### Preview 5 measurements
+
+The table shows MiB across Carbon and its WebView2 children on one Windows PC. Tests ran in separate fresh profiles. Playback used a muted, looping 320-pixel-wide YouTube clip for 95 seconds. The release executable matched the installed copy by SHA-256. These measurements do not establish HD playback performance.
 
 | Test | Peak private | Final private | Peak summed working set | Final summed working set |
 |---|---:|---:|---:|---:|
-| New tab, 18 seconds | 62 | 61 | 124 | 123 |
-| YouTube home, 130 seconds | 577 | 138 | 1,022 | 243 |
-| YouTube playback, 95 seconds | 797 | 271 | 1,218 | 410 |
+| New tab, 18 seconds | 65.2 | 64.2 | 128.5 | 127.5 |
+| YouTube home, 130 seconds | 528.8 | 142.5 | 985.3 | 261.2 |
+| Playback before changes | 761.7 | 237.6 | 1204.4 | 340.9 |
+| Playback from release folder | 793.4 | 248.5 | 1200.9 | 396.8 |
+| Installed playback 1 | 738.9 | 232.0 | 1214.4 | 338.6 |
+| Installed playback 2 | 843.7 | 235.7 | 1284.6 | 351.7 |
+
+Both installed repeats passed, recording 1,449 and 1,451 frames. The final private measurements were slightly below the baseline, but the direct run finished higher and the peaks varied. These runs do not establish a consistent playback memory improvement.
+
+The installed ten-tab test measured 151.1 MiB private at one tab and 250 MiB at ten. A previous run reported no visible page at tab seven. Both the standalone and installed repeats passed. One installed playback launch and one new-tab launch stopped responding before the title changed. The cause remains unresolved. The tests stop on these failures.
 
 ## Maintaining the fork
 
