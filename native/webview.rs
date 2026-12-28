@@ -1,4 +1,5 @@
 // Windows HTTP(S) tabs. All COM calls run on the window STA.
+use super::shortcuts::{BrowserCommand, shortcut};
 use super::{Seen, Tabs};
 use crate::window::Window;
 use std::{
@@ -52,7 +53,7 @@ pub(crate) struct Page {
     conserve: Cell<bool>,
     low_target: Cell<Option<bool>>,
     full: Cell<Option<bool>>,
-    action: Cell<u32>,
+    action: Cell<Option<BrowserCommand>>,
     popup: RefCell<Option<Url>>,
     bounds: Cell<Option<(i32, i32, i32, i32)>>,
 }
@@ -298,24 +299,17 @@ impl Page {
                     if let Some(a) = args {
                         let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
                         a.KeyEventKind(&mut kind)?;
-                        if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && GetKeyState(0x11) < 0 {
+                        if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && p.visible.get() {
                             let mut k = 0;
                             a.VirtualKey(&mut k)?;
-                            let shift = GetKeyState(0x10) < 0;
-                            let command = match (k, shift) {
-                                (0x45, true) => 1,
-                                (0x4c, false) => 2,
-                                (0x54, false) => 3,
-                                (0x57, false) => 4,
-                                (9, false) => 5,
-                                (9, true) => 6,
-                                (0x44, false) => 7,
-                                (0x54, true) => 8,
-                                _ => 0,
-                            };
-                            if command != 0 {
+                            if let Some(command) = shortcut(
+                                k,
+                                GetKeyState(0x11) < 0,
+                                GetKeyState(0x10) < 0,
+                                GetKeyState(0x12) < 0,
+                            ) {
                                 a.SetHandled(true)?;
-                                p.action.set(command);
+                                p.action.set(Some(command));
                                 p.changed();
                             }
                         }
@@ -432,7 +426,7 @@ impl Tabs {
             }
         }
     }
-    pub(crate) fn update_compat(&self) -> u32 {
+    pub(crate) fn update_compat(&self) -> Option<BrowserCommand> {
         let link = self
             .tabs
             .borrow_mut()
@@ -441,7 +435,7 @@ impl Tabs {
         if let Some(url) = link {
             self.load(url);
         }
-        let mut action = 0;
+        let mut action = None;
         let mut popup = None;
         let mut full = None;
         let mut fallback = Vec::new();
@@ -455,10 +449,10 @@ impl Tabs {
                 fallback.push((index, tab.url.clone().unwrap_or_else(|| p.initial.clone())));
                 continue;
             }
+            // Never replay stale actions after returning to a background tab.
+            let pending = (p.action.take(), p.popup.take(), p.full.take());
             if self.active.get() == index {
-                action = p.action.take();
-                popup = p.popup.take();
-                full = p.full.take();
+                (action, popup, full) = pending;
             }
             let Some(w) = p.web() else { continue };
             tab.is_loading = p.loading.get();

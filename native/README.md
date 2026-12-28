@@ -10,6 +10,8 @@ The installer is unsigned and Windows may show a publisher warning. Check the SH
 
 ## WebGL on Windows
 
+When a web page has focus, use Ctrl+L, Ctrl+K, Ctrl+E or F6 for the address bar. Ctrl+Page Up and Ctrl+Page Down step through tabs, Ctrl+F4 closes the current tab, and F11 toggles fullscreen. Ctrl+N and Ctrl+Shift+N open regular and private windows. Ctrl+Shift+B toggles the bookmarks bar. AltGr input is left to the page.
+
 Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge WebView2 Runtime by default, including YouTube and TechFoundry. It draws the whole page inside Carbon's Rust window. The tabs, address bar and new tab page remain native. The runtime is a separate prerequisite and isn't bundled in the installer. Local files, measurement and PDF export still use Servo.
 
 Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.

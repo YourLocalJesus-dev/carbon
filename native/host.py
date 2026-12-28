@@ -85,7 +85,9 @@ def integrate(path, source, replace):
         change('    compat: Option<Rc<compat::Page>>,', '''    compat: Option<Rc<compat::Page>>,
     #[cfg(windows)]
     compat_link: Option<Url>,''')
-        source += '\n#[cfg(windows)]\nmod compat {\n' + Path(__file__).with_name('webview.rs').read_text("utf8") + '\n}\n'
+        for module in ("shortcuts", "webview"):
+            name = "compat" if module == "webview" else module
+            source += f'\n#[cfg(windows)]\npub(crate) mod {name} {{\n' + Path(__file__).with_name(module+'.rs').read_text("utf8") + '\n}\n'
     if path == "src/browser.rs":
         entry = 'pub fn run(options: Options) -> Result<(), Box<dyn Error>> {'
         change(entry, entry + '''
@@ -93,16 +95,22 @@ def integrate(path, source, replace):
     Tabs::enable_webview(!options.is_hidden());''')
         change('        self.tabs.clean_up();', '''        self.tabs.clean_up();
         #[cfg(windows)]
-        match self.tabs.update_compat() {
-            1 => self.tabs.switch_engine(),
-            2 => self.focus_address(true),
-            3 => { self.tabs.open(None, true); },
-            4 => self.tabs.close(self.tabs.active_index()),
-            5 => self.tabs.step(true),
-            6 => self.tabs.step(false),
-            7 => self.bookmark_page(),
-            8 => self.reopen_tab(),
-            _ => {}
+        if let Some(command) = self.tabs.update_compat() {
+            use crate::tabs::shortcuts::BrowserCommand as Cmd;
+            match command {
+                Cmd::SwitchEngine => self.tabs.switch_engine(),
+                Cmd::Address => self.focus_address(true),
+                Cmd::NewTab => { self.tabs.open(None, true); },
+                Cmd::CloseTab => self.tabs.close(self.tabs.active_index()),
+                Cmd::Step(forward) => self.tabs.step(forward),
+                Cmd::Bookmark => self.bookmark_page(),
+                Cmd::Reopen => self.reopen_tab(),
+                Cmd::Window(private) => self.open_window(None, private),
+                Cmd::Fullscreen => self.tabs.set_fullscreen(!self.tabs.is_fullscreen.get()),
+                Cmd::ToggleBar => self.toggle_bar(),
+                Cmd::History => self.open_history_menu(),
+                Cmd::OpenFile => self.open_file(),
+            }
         }''')
         change('        self.window.pre_present_notify();\n        self.context.present();', '''        self.window.pre_present_notify();
         self.context.present();
