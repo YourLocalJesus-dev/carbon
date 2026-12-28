@@ -1,5 +1,6 @@
 """Build Carbon Native's Windows installer from the pinned sources."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
