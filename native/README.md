@@ -18,6 +18,10 @@ Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save un
 
 Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs and YouTube request WebView2's low memory target. This is a hint, not a hard RAM limit. Video resolution, ads, buffering and other tabs affect actual usage.
 
+If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
+
+To test recovery, run `node native/tests/recovery.mjs .local/upstream/target/release/carbon-native.exe` from the project root with Node 22.4 or newer. A disposable profile opens a loopback page and enables a temporary local debugging port. The test deliberately stops the page renderer twice, checks that its cookie survives the first reload and verifies the second failure stops at a crash message.
+
 WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carbon Native\WebView2`. Native extensions and Servo filter lists don't run inside them. Clearing Servo data doesn't clear this folder. To reset these tabs' site data, close Carbon Native and remove only that WebView2 folder.
 
 ## Build on Windows

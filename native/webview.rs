@@ -48,6 +48,9 @@ pub(crate) struct Page {
     controller: RefCell<Option<ICoreWebView2Controller>>,
     dirty: Cell<bool>,
     failed: Cell<bool>,
+    renderer_lost: Cell<bool>,
+    browser_lost: Cell<bool>,
+    retried: Cell<bool>,
     loading: Cell<bool>,
     visible: Cell<bool>,
     conserve: Cell<bool>,
@@ -81,6 +84,9 @@ impl Page {
             controller: RefCell::default(),
             dirty: Cell::default(),
             failed: Cell::default(),
+            renderer_lost: Cell::default(),
+            browser_lost: Cell::default(),
+            retried: Cell::default(),
             loading: Cell::new(true),
             visible: Cell::default(),
             conserve: Cell::new(youtube(url)),
@@ -270,10 +276,13 @@ impl Page {
                     if let Some(a) = args {
                         let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
                         a.ProcessFailedKind(&mut kind)?;
-                        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-                            || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-                        {
-                            p.fail();
+                        // Defer COM work until WebView2 has returned from the callback.
+                        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                            p.browser_lost.set(true);
+                            p.changed();
+                        } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                            p.renderer_lost.set(true);
+                            p.changed();
                         }
                     }
                 }
@@ -353,6 +362,7 @@ impl Page {
         }
     }
     pub(super) fn load_url(&self, url: &Url) -> bool {
+        self.retried.set(false);
         self.web()
             .is_some_and(|web| unsafe { web.Navigate(&HSTRING::from(url.as_str())).is_ok() })
     }
@@ -378,6 +388,7 @@ impl Page {
     pub(crate) fn reload(&self) {
         if let Some(w) = self.web() {
             unsafe {
+                self.retried.set(false);
                 let _ = w.Reload();
             }
         }
@@ -439,12 +450,17 @@ impl Tabs {
         let mut popup = None;
         let mut full = None;
         let mut fallback = Vec::new();
+        let mut recovery = Vec::new();
         for (index, tab) in self.tabs.borrow_mut().iter_mut().enumerate() {
             let Some(p) = &tab.compat else { continue };
             if !p.dirty.take() {
                 continue;
             }
             self.is_changed.set(true);
+            if p.browser_lost.get() || p.renderer_lost.take() {
+                recovery.push((index, p.clone()));
+                continue;
+            }
             if p.failed.get() {
                 fallback.push((index, tab.url.clone().unwrap_or_else(|| p.initial.clone())));
                 continue;
@@ -485,6 +501,26 @@ impl Tabs {
                         is_typed: std::mem::take(&mut tab.is_chosen),
                     });
                 }
+            }
+        }
+        // Reload the existing controller once to keep profile, history and origin
+        // intact. A second failure waits for a manual retry instead of looping.
+        for (index, p) in recovery {
+            if index == self.active.get() {
+                self.set_fullscreen(false);
+            }
+            let recovered = !p.browser_lost.get()
+                && !p.retried.replace(true)
+                && p.web().is_some_and(|w| unsafe { w.Reload().is_ok() });
+            if !recovered {
+                let mut tabs = self.tabs.borrow_mut();
+                let tab = &mut tabs[index];
+                tab.compat = None;
+                tab.title = "This page crashed. Reload it to try again.".into();
+                tab.is_loading = false;
+                tab.has_page = false;
+                tab.icon = None;
+                self.is_switched.set(true);
             }
         }
         for (index, url) in fallback {
