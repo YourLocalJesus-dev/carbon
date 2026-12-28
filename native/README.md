@@ -56,6 +56,10 @@ To check HTTP routing and private window isolation locally, run `node native/tes
 
 ### Windows release measurements
 
+For Phase 1 startup checks, run `./native/tests/startup.ps1` from the repository root after a release build. It launches three fresh profiles, times the first responsive new-tab window, waits three seconds, then samples CPU for eight seconds. Results go to `.local/startup-*/startup.csv`. The test reports the main process only and does not flush Windows disk caches or measure first paint.
+
+Before the Phase 1 fixes, the three runs took 3,450, 1,176 and 1,147 ms. Median idle CPU was 0.78% of one core (range 0.59–5.46%) and median working set was 141.6 MiB. Recheck on the same machine before drawing conclusions about small changes.
+
 One run on the development PC, in MiB across Carbon and its WebView2 children. The playback test repeated a muted 320-pixel-wide clip and recorded 1,435 frames. It used the same release executable verified against the installed copy. HD video can use more memory.
 
 | Test | Peak private | Final private | Peak summed working set | Final summed working set |
