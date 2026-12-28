@@ -1,10 +1,11 @@
 #define Build "..\.local\upstream\target\release"
 [Setup]
-AppId=CarbonNative.Desktop
+AppId=CarbonNative.Desktop{code:TestSuffix}
+UsePreviousLanguage=no
 AppName=Carbon Native
-AppVersion=0.1.0-preview.4
-VersionInfoVersion=0.1.0.4
-DefaultDirName={userpf}\Carbon Native
+AppVersion=0.1.0-preview.5
+VersionInfoVersion=0.1.0.5
+DefaultDirName={userpf}\Carbon Native{code:TestSuffix}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -30,8 +31,19 @@ Source: "{#Build}\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion rec
 Source: "preview.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Carbon Native"; Filename: "{app}\carbon-native.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\Carbon Native"; Filename: "{app}\carbon-native.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\Carbon Native"; Filename: "{app}\carbon-native.exe"; WorkingDir: "{app}"; Check: NormalSetup
+Name: "{userdesktop}\Carbon Native"; Filename: "{app}\carbon-native.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: NormalSetup
 
 [Run]
 Filename: "{app}\carbon-native.exe"; Description: "Launch Carbon Native"; Flags: postinstall nowait skipifsilent
+
+[Code]
+function NormalSetup: Boolean;
+begin
+  Result := ExpandConstant('{param:CARBONTEST|0}') <> '1';
+end;
+
+function TestSuffix(Param: String): String;
+begin
+  if NormalSetup then Result := '' else Result := '.SmokeTest';
+end;
