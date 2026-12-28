@@ -1,4 +1,4 @@
-param([switch]$YouTube, [switch]$TechFoundry, [switch]$Stability)
+param([switch]$YouTube, [switch]$TechFoundry, [switch]$Stability, [ValidateRange(0,5)][int]$PlaybackRuns = 0)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = "$root\dist\native\Installer.exe"
@@ -42,6 +42,9 @@ try {
     }
     if ($YouTube) {
         & "$PSScriptRoot\browser.ps1" -Exe $exe -Case Home -Seconds 130
+        if (!$PlaybackRuns) { $PlaybackRuns = 1 }
+    }
+    for ($i = 0; $i -lt $PlaybackRuns; $i++) {
         & "$PSScriptRoot\browser.ps1" -Exe $exe -Case Watch -Seconds 95
     }
 } finally {
