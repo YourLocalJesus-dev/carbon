@@ -13,9 +13,11 @@ SOURCE = ROOT / ".local/upstream"
 TARGET = ROOT / ".local/upstream/target"
 PREVIOUS = "23ec5f6c574c6c670c839f2a8b0b312a6c4f6e50"
 REV = "e58fa355d0a5ce4626c8d88d5cbb0685f9652806"
+VERSION = "0.1.0-preview.6"
 REMOTE = "https://github.com/sanderlingbrowser/sanderling.git"
 SVG = "engine/servo-script/dom/svg/svgsvgelement.rs"
 SERVO = "engine/servo/servo.rs"
+SURFMAN = "vendor/surfman/src/base/io_surface/surface.rs"
 
 
 def git(*args):
@@ -65,6 +67,32 @@ def adapt(path,text):
                 warn!("Timed out waiting for the engine to finish shutdown");
                 break;
             }""")
+    if path == SURFMAN:
+        # Turn only the engine's own picture on macOS. A web view is a layer next to it, and would
+        # be upside down.
+        text = replace(text, """            view_info
+                .superlayer
+                .setSublayerTransform(sublayer_transform);""", """            view_info
+                .layer
+                .setTransform(CATransform3D::new_scale(1.0, scale_y, 1.0));""")
+        text = replace(text, """            let (scale_y, translate_y) = if flipped {
+                (-1.0, -view_info.logical_size.height)
+            } else {
+                (1.0, 0.0)
+            };
+
+            let sublayer_transform =
+                CATransform3D::new_scale(1.0, scale_y, 1.0).translate(0.0, translate_y, 0.0);
+""", "            let scale_y = if flipped { -1.0 } else { 1.0 };\n")
+        text = replace(text, """        let sublayer_transform =
+            CATransform3D::new_scale(1.0, -1.0, 1.0).translate(0.0, -logical_size.height, 0.0);
+        view_info
+            .superlayer
+            .setSublayerTransform(sublayer_transform);""", """        view_info
+            .layer
+            .setTransform(CATransform3D::new_scale(1.0, -1.0, 1.0));""")
+        return replace(text, "    superlayer: Retained<CALayer>,", "    _superlayer: Retained<CALayer>,"
+                       ).replace("            superlayer,\n", "            _superlayer: superlayer,\n")
     if path == SVG:
         # SVG attributes are case-sensitive, even inside an HTML document.
         return replace(text, '.get_attribute_string_value(&LocalName::from("preserveAspectRatio"))',
@@ -92,6 +120,7 @@ x11-dl = "2.21"
 block2 = "0.6"
 objc2_06 = { package = "objc2", version = "0.6" }
 objc2_app_kit_03 = { package = "objc2-app-kit", version = "0.3" }
+objc2_foundation_03 = { package = "objc2-foundation", version = "0.3" }
 objc2-web-kit = "0.3"
 """.rstrip("\n"))
         return replace(text,'default-run = "sanderling"',
@@ -167,7 +196,7 @@ def stage(output):
         dest = output / "notices" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SOURCE / name, dest)
-    modified_paths = [SVG, SERVO]
+    modified_paths = [SVG, SERVO, SURFMAN]
     for path in modified_paths:
         modified = output / "notices" / path
         modified.parent.mkdir(parents=True, exist_ok=True)
@@ -226,8 +255,9 @@ def build_environment(debug):
 
 
 def main():
-    if not SOURCE.exists():
-        SOURCE.mkdir(parents=True)
+    # The folder may hold only what an earlier build has left in a cache.
+    if not (SOURCE/".git").exists():
+        SOURCE.mkdir(parents=True,exist_ok=True)
         git("init","-q")
         git("fetch","--depth=1",REMOTE,REV)
         git("checkout","--detach","FETCH_HEAD")
@@ -251,7 +281,7 @@ def main():
         raise SystemExit("Unexpected engine revision; leave this checkout intact.")
     # Read pristine files from Git and fail closed if local edits would be lost.
     import io, tarfile
-    archive=git("archive",REV,"Cargo.toml","Cargo.lock","build.rs","src",SVG,SERVO)
+    archive=git("archive",REV,"Cargo.toml","Cargo.lock","build.rs","src",SVG,SERVO,SURFMAN)
     stamp=SOURCE/".git/carbon-generated.json"
     previous=json.loads(stamp.read_text("utf8")) if stamp.exists() else {}
     def digest(text):

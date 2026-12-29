@@ -18,11 +18,11 @@ from webkit import wait, tree, named, private_mib
 
 @contextlib.contextmanager
 def browser(program, number, *arguments, settings=None):
-    screen = subprocess.Popen(["Xwayland", f":{number}", "-geometry", "1280x800"],
+    screen = subprocess.Popen(webkit.x_server(number),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         env = {**os.environ, "DISPLAY": f":{number}", "XDG_DATA_HOME": folder,
-               "XDG_CONFIG_HOME": folder, "XDG_CACHE_HOME": folder}
+               "XDG_CONFIG_HOME": folder, "XDG_CACHE_HOME": folder, "HOME": folder}
         data = Path(folder) / "carbon-native"
         data.mkdir()
         if settings:

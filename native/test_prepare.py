@@ -79,12 +79,26 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn('get_attribute_string_value_with_namespace(&ns!(), &LocalName::from("preserveAspectRatio"))',
                       read(prepare.SVG))
 
+    def test_mac_layers(self):
+        surface = read(prepare.SURFMAN)
+        self.assertEqual(surface.count(".setTransform("), 2)
+        self.assertNotIn("setSublayerTransform", surface)
+
     def test_background_tab_limits(self):
         tabs = read("src/tabs.rs")
         self.assertIn("SLEEP_AFTER: Duration = Duration::from_secs(5 * 60)", tabs)
         self.assertIn("!tab.is_lively", tabs)
         self.assertIn("field.value !== field.defaultValue", tabs)
         self.assertIn("!media.paused && !media.ended", tabs)
+
+    def test_web_downloads_and_filters(self):
+        self.assertIn("fn begin_web(", read("src/downloads.rs"))
+        browser = read("src/browser.rs")
+        self.assertIn("compat::connect(", browser)
+        self.assertIn("PageCommand::Dismiss", browser)
+        # Both build systems and the packages take the version from one place.
+        self.assertRegex(prepare.VERSION, r"^\d+\.\d+\.\d+(-[0-9a-z.]+)?$")
+        self.assertIn("AppVersion={#Version}", (prepare.HERE / "installer.iss").read_text("utf8"))
 
     def test_local_bundle(self):
         with tempfile.TemporaryDirectory() as folder:

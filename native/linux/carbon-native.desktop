@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Carbon Native
+GenericName=Web Browser
+Comment=Browse the web
+Exec=carbon-native %u
+Icon=carbon-native
+Terminal=false
+StartupNotify=true
+StartupWMClass=carbon-native
+Categories=Network;WebBrowser;
+Keywords=internet;www;web;browser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;

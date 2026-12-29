@@ -1,6 +1,6 @@
 // Microsoft Edge WebView2. All COM calls run on the window STA.
 use super::super::shortcuts::shortcut;
-use super::{Answer, Bounds, State, wake};
+use super::{Answer, Bounds, State, is_web, may_close, wake};
 use crate::window::Window;
 use std::{
     cell::{Cell, RefCell},
@@ -21,6 +21,8 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 thread_local! {
     /// All tabs share it. Asking for another one each time only costs time.
     static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
+    /// How many web views there are. WebView2 ends with the last one, and forgets who is logged in.
+    static OPEN: Cell<usize> = const { Cell::new(0) };
     static STA: bool = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
 }
 
@@ -31,8 +33,17 @@ fn parent(window: &Window) -> Option<HWND> {
     Some(HWND(raw.hwnd.get() as _))
 }
 
+/// What a page comes back with after its web view was closed.
+struct Saved {
+    url: Url,
+    zoom: f32,
+    /// As JSON: how far it was scrolled.
+    scroll: String,
+}
+
 pub(crate) struct Page {
     window: Rc<Window>,
+    saved: RefCell<Option<Saved>>,
     pub(super) initial: Url,
     pub(super) state: State,
     controller: RefCell<Option<ICoreWebView2Controller>>,
@@ -44,11 +55,7 @@ pub(crate) struct Page {
 
 impl Drop for Page {
     fn drop(&mut self) {
-        if let Some(c) = self.controller.get_mut().take() {
-            unsafe {
-                let _ = c.Close();
-            }
-        }
+        self.close();
     }
 }
 
@@ -57,10 +64,9 @@ impl Page {
         if !super::matches(url) || !STA.with(|v| *v) {
             return None;
         }
-        let hwnd = parent(window)?;
-        let profile = crate::browser::data_folder().ok()?.join("WebView2");
         let page = Rc::new(Self {
             window: window.clone(),
+            saved: RefCell::default(),
             initial: url.clone(),
             controller: RefCell::default(),
             state: State::default(),
@@ -69,12 +75,20 @@ impl Page {
             low_target: Cell::default(),
             bounds: Cell::default(),
         });
-        page.state.loading.set(true);
+        page.open()?;
+        Some(page)
+    }
+
+    /// Makes the web view, now or when WebView2 has started.
+    fn open(self: &Rc<Self>) -> Option<()> {
+        let hwnd = parent(&self.window)?;
+        let profile = crate::browser::data_folder().ok()?.join("WebView2");
+        self.state.loading.set(true);
         if let Some(env) = ENVIRONMENT.with_borrow(Clone::clone) {
-            page.create(hwnd, &env);
-            return Some(page);
+            self.create(hwnd, &env);
+            return Some(());
         }
-        let weak = Rc::downgrade(&page);
+        let weak = Rc::downgrade(self);
         // Don't spin a nested message loop while winit is dispatching a tab change.
         unsafe {
             let created =
@@ -96,9 +110,17 @@ impl Page {
                 None,
                 &created,
             )
-            .ok()?;
+            .ok()
         }
-        Some(page)
+    }
+
+    fn close(&self) {
+        if let Some(c) = self.controller.take() {
+            OPEN.set(OPEN.get() - 1);
+            unsafe {
+                let _ = c.Close();
+            }
+        }
     }
 
     fn create(self: &Rc<Self>, hwnd: HWND, env: &ICoreWebView2Environment) {
@@ -163,7 +185,10 @@ impl Page {
         unsafe {
             c.SetIsVisible(false)?;
             let web = c.CoreWebView2()?;
+            // Only one is ever asked for at a time.
+            self.close();
             self.controller.replace(Some(c.clone()));
+            OPEN.set(OPEN.get() + 1);
             let mut token = 0;
             macro_rules! listen {
                 ($object:ident, $add:ident, $handler:ident, |$page:ident, $args:ident| $body:block) => {{
@@ -245,6 +270,7 @@ impl Page {
                 |p, _args| {
                     p.state.started.set(true);
                     p.restore_background();
+                    p.restore_scroll();
                     p.state.loading.set(false);
                     p.state.changed();
                 }
@@ -345,7 +371,11 @@ impl Page {
                     }
                 }
             );
-            web.Navigate(&HSTRING::from(self.initial.as_str()))?;
+            let url = self.saved.borrow().as_ref().map_or(self.initial.clone(), |saved| {
+                let _ = c.SetZoomFactor(f64::from(saved.zoom));
+                saved.url.clone()
+            });
+            web.Navigate(&HSTRING::from(url.as_str()))?;
         }
         self.state.changed();
         Ok(())
@@ -369,11 +399,21 @@ impl Page {
         }
     }
 
-    pub(super) fn display(&self, active: bool, bounds: Bounds) {
+    /// Goes back to where the page was scrolled to before its web view was closed.
+    fn restore_scroll(&self) {
+        if let Some(saved) = self.saved.take() {
+            self.script(&format!("scrollTo(...{})", saved.scroll), None);
+        }
+    }
+
+    pub(super) fn display(self: &Rc<Self>, active: bool, bounds: Bounds, _: &[Bounds]) {
         if active {
-            // Showing the page also wakes it up.
-            self.state.resting.set(false);
+            // Showing the page also wakes it up, unless its web view was closed.
+            let has_rested = self.state.resting.replace(false);
             self.state.tried_to_rest.set(None);
+            if has_rested && self.controller.borrow().is_none() && self.open().is_none() {
+                return self.fail();
+            }
         }
         let show = active && self.state.started.get();
         // Skip COM AddRef/Release on unchanged tabs. Hidden tabs only need
@@ -458,8 +498,21 @@ impl Page {
     pub(super) fn retry(&self) -> bool {
         self.web().is_some_and(|w| unsafe { w.Reload().is_ok() })
     }
-    /// Stops a hidden page's scripts and timers. WebView2 refuses while it plays something.
+    /// Asks whether the page would lose anything if its web view was closed. `discard` follows if
+    /// not, and `suspend` if so.
     pub(super) fn rest(self: &Rc<Self>) {
+        // Its history, the last page's logins and all of a private window would be lost.
+        if crate::private::is_private()
+            || OPEN.get() < 2
+            || self.has_history(false)
+            || self.has_history(true)
+        {
+            return self.suspend();
+        }
+        self.script(&may_close(), Some(&self.state.may_rest));
+    }
+    /// Stops a hidden page's scripts and timers. WebView2 refuses while it plays something.
+    pub(super) fn suspend(self: &Rc<Self>) {
         let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_3>().ok()) else {
             return;
         };
@@ -476,8 +529,23 @@ impl Page {
             let _ = web.TrySuspend(&done);
         }
     }
-    /// Only where resting closes the web view.
-    pub(super) fn discard(&self) {}
+    /// Closes the web view, whose processes are most of a page's memory.
+    pub(super) fn discard(self: &Rc<Self>, scroll: &str) {
+        if self.visible.get() {
+            return;
+        }
+        // Others can have been closed since it was asked.
+        let Some(url) = self.source().filter(|url| is_web(url) && OPEN.get() > 1) else {
+            return self.suspend();
+        };
+        self.saved.replace(Some(Saved { url, zoom: self.zoom(), scroll: scroll.to_owned() }));
+        self.close();
+        self.state.resting.set(true);
+        self.state.started.set(false);
+        self.background_restored.set(false);
+        self.low_target.set(None);
+        self.bounds.set(None);
+    }
     pub(crate) fn print(&self) {
         if let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_16>().ok()) {
             unsafe {

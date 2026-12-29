@@ -1,12 +1,13 @@
 """Check websites in WebKitGTK on Linux: python3 -B native/tests/webkit.py PROGRAM
 
-Needs Xwayland (in a Wayland session) and xdotool. Runs in an X server and a profile of its own, so
+Needs xdotool, and Xvfb or Xwayland (in a Wayland session). Runs in an X server and a profile of its own, so
 that it neither takes the keyboard nor reads anybody's data. Takes about a minute."""
 import http.server
 import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,12 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+def x_server(number):
+    if shutil.which("Xvfb"):
+        return ["Xvfb", f":{number}", "-screen", "0", "1280x800x24"]
+    return ["Xwayland", f":{number}", "-geometry", "1280x800"]
 
 
 def wait(page, what, check=lambda _: True, seconds=8):
@@ -105,7 +112,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"http://127.0.0.1:{server.server_port}/"
     number = next(n for n in range(20, 90) if not Path(f"/tmp/.X11-unix/X{n}").exists())
-    screen = subprocess.Popen(["Xwayland", f":{number}", "-geometry", "1280x800"],
+    screen = subprocess.Popen(x_server(number),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     env = {**os.environ, "DISPLAY": f":{number}", "XDG_DATA_HOME": folder.name,

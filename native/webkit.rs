@@ -1,7 +1,7 @@
 // The system's WebKit, through wry: WebKitGTK on Linux and WKWebView on macOS.
-use super::super::MAY_SLEEP;
 use super::super::shortcuts::{shortcut, system_shortcut};
-use super::{Answer, Bounds, State, is_web, wake};
+use super::{Answer, Bounds, State, blocking, is_web, may_close, wake};
+use crate::tabs::shortcuts::{BrowserCommand, PageCommand};
 use crate::window::Window;
 #[cfg(target_os = "linux")]
 pub(crate) use os::{arm, event_loop, pump};
@@ -15,6 +15,23 @@ use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder}
 thread_local! {
     /// Cookies and what sites store. All tabs share it.
     static CONTEXT: RefCell<Option<WebContext>> = const { RefCell::new(None) };
+    static PAGES: RefCell<Vec<Weak<Page>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn pages() -> Vec<Rc<Page>> {
+    PAGES.with_borrow(|pages| pages.iter().filter_map(Weak::upgrade).collect())
+}
+
+/// The filter lists have been found or compiled, or there are none.
+pub(super) fn blocking_changed() {
+    for page in pages() {
+        match page.held.take() {
+            Some(url) => {
+                page.open(&url);
+            }
+            None => page.filter(),
+        }
+    }
 }
 
 pub(crate) struct Page {
@@ -31,6 +48,14 @@ pub(crate) struct Page {
     /// Whether typing goes to the page once it shows.
     wants_focus: Cell<bool>,
     has_background: Cell<bool>,
+    /// Where to go once it is known how to block ads there.
+    held: RefCell<Option<Url>>,
+    /// Where it was last.
+    address: RefCell<Url>,
+    /// Whether ads are blocked, and by how many lists.
+    filtered: Cell<Option<usize>>,
+    /// Whether something of the browser lies over a part of it.
+    is_cut: Cell<bool>,
 }
 
 impl Page {
@@ -38,6 +63,7 @@ impl Page {
         if !super::matches(url) {
             return None;
         }
+        blocking::start();
         let page = Rc::new(Self {
             place: os::Place::new(window)?,
             window: window.clone(),
@@ -50,6 +76,14 @@ impl Page {
             zoom: Cell::new(1.0),
             wants_focus: Cell::default(),
             has_background: Cell::default(),
+            held: RefCell::default(),
+            address: RefCell::new(url.clone()),
+            filtered: Cell::default(),
+            is_cut: Cell::default(),
+        });
+        PAGES.with_borrow_mut(|pages| {
+            pages.retain(|old| old.strong_count() > 0);
+            pages.push(Rc::downgrade(&page));
         });
         page.create(None).then_some(page)
     }
@@ -59,6 +93,7 @@ impl Page {
         self.state.loading.set(true);
         self.state.started.set(false);
         self.has_background.set(false);
+        self.filtered.set(None);
         let theme = self.window.theme().unwrap_or(winit::window::Theme::Light);
         let [r, g, b, _] = crate::strip::colors(theme).front.components;
         let part = |value: f32| (value * 255.0).round() as u8;
@@ -97,6 +132,7 @@ impl Page {
                 .with_on_page_load_handler({
                     let on = self.on(|page, event| {
                         page.state.started.set(true);
+                        page.filter();
                         let is_finished = matches!(event, PageLoadEvent::Finished);
                         page.state.loading.set(!is_finished);
                         if is_finished {
@@ -108,26 +144,59 @@ impl Page {
                         on(event, ());
                     }
                 });
-            if saved.is_none() {
-                builder = builder.with_url(self.initial.as_str());
-            }
+            builder = os::with_downloads(builder);
             self.place.build(builder, self)
         });
         match built {
             Ok(view) => {
                 os::attach(self, &view);
-                if let Some(saved) = saved {
-                    os::restore(&view, saved);
-                }
                 self.view.replace(Some(view));
                 self.apply_zoom();
-                true
+                match saved {
+                    Some(saved) => {
+                        self.filter();
+                        self.with(|view| os::restore(view, saved));
+                        true
+                    }
+                    None => self.open(&self.initial),
+                }
             }
             Err(error) => {
                 eprintln!("Carbon web view: {error}");
                 false
             }
         }
+    }
+
+    /// Goes to an address, with ads blocked from the start.
+    fn open(&self, url: &Url) -> bool {
+        self.address.replace(url.clone());
+        if blocking::holds_pages() {
+            self.held.replace(Some(url.clone()));
+            return true;
+        }
+        self.apply_filters();
+        self.with(|view| view.load_url(url.as_str()).is_ok()).unwrap_or_default()
+    }
+
+    /// Blocks ads or lets them be, as the user wants it where the page is.
+    fn filter(&self) {
+        if let Some(url) = self.source().filter(is_web)
+            && self.held.borrow().is_none()
+        {
+            self.address.replace(url);
+        }
+        self.apply_filters();
+    }
+
+    fn apply_filters(&self) {
+        let filters = blocking::filters(&self.address.borrow());
+        let count = filters.as_ref().map(Vec::len);
+        if self.view.borrow().is_none() || self.filtered.replace(count) == count {
+            return;
+        }
+        let script = filters.is_some().then(blocking::script);
+        self.with(|view| os::set_filters(view, &filters.unwrap_or_default(), script.as_deref()));
     }
 
     /// Something to call with this page, if it is still there. The rest is what wry wants of the
@@ -189,7 +258,8 @@ impl Page {
         self.with(|view| view.reload().is_ok()).unwrap_or_default()
     }
 
-    pub(super) fn display(self: &Rc<Self>, active: bool, bounds: Bounds) {
+    /// `holes` is where the browser has something over the page, within the window.
+    pub(super) fn display(self: &Rc<Self>, active: bool, bounds: Bounds, holes: &[Bounds]) {
         if active && self.state.resting.replace(false) {
             self.state.tried_to_rest.set(None);
             let saved = self.saved.take();
@@ -213,18 +283,39 @@ impl Page {
                 self.focus_page();
             }
         }
+        if show && let Some(view) = self.view.borrow().as_ref() {
+            self.place.cut(view, bounds, holes);
+        }
+        // Keys are for a menu while there is one.
+        let is_cut = show && !holes.is_empty();
+        if self.is_cut.replace(is_cut) != is_cut && show && self.wants_focus.get() {
+            if is_cut {
+                if let Some(view) = self.view.borrow().as_ref() {
+                    self.place.focus_window(view);
+                }
+            } else {
+                self.focus_page();
+            }
+        }
+    }
+
+    /// The mouse was pressed on the page, which closes menus and leaves the address bar.
+    #[cfg(target_os = "linux")]
+    fn pressed(&self) {
+        if self.is_cut.get() || !self.wants_focus.get() {
+            self.state.action.set(Some(BrowserCommand::Page(PageCommand::Dismiss)));
+            self.state.changed();
+        }
+        self.is_cut.set(false);
+        self.focus_page();
     }
 
     /// Asks whether the page would lose anything. `discard` follows if not.
     pub(super) fn rest(&self) {
-        // What a site stores for one tab ends with its web view.
-        let script = format!(
-            "(() => {{ try {{ if (sessionStorage.length) return null; }} catch {{}} return {MAY_SLEEP}; }})()"
-        );
-        self.script(&script, Some(&self.state.may_rest));
+        self.script(&may_close(), Some(&self.state.may_rest));
     }
     /// Closes the web view, which is most of a page's memory, and keeps its history.
-    pub(super) fn discard(&self) {
+    pub(super) fn discard(self: &Rc<Self>, _scroll: &str) {
         if self.visible.get() {
             return;
         }
@@ -240,14 +331,16 @@ impl Page {
 
     pub(in super::super) fn load_url(&self, url: &Url) -> bool {
         self.state.retried.set(false);
-        self.with(|view| view.load_url(url.as_str()).is_ok())
-            .unwrap_or_default()
+        self.is_ready() && self.open(url)
     }
     pub(crate) fn navigate(&self, forward: bool) {
         self.with(|view| if forward { view.go_forward() } else { view.go_back() });
     }
     pub(crate) fn reload(&self) {
         self.state.retried.set(false);
+        // The user may have changed what is blocked.
+        blocking::start();
+        self.filter();
         self.retry();
     }
     pub(crate) fn print(&self) {
@@ -280,6 +373,7 @@ impl Page {
     pub(crate) fn focus_page(&self) {
         self.wants_focus.set(true);
         if self.visible.get()
+            && !self.is_cut.get()
             && let Some(view) = self.view.borrow().as_ref()
         {
             self.place.focus_page(view);
@@ -299,12 +393,16 @@ mod os {
     use super::*;
     use crate::browser::Wake;
     use gtk::{gdk, glib, prelude::*};
+    use sanderling::downloads::WebFile;
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixStream;
     use std::sync::mpsc::{Sender, channel};
     use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-    use webkit2gtk::{PolicyDecisionExt, ResponsePolicyDecisionExt, WebViewExt};
+    use webkit2gtk::{
+        DownloadExt, PolicyDecisionExt, ResponsePolicyDecisionExt, URIRequestExt, URIResponseExt,
+        WebContextExt, WebViewExt,
+    };
     use winit::event_loop::{EventLoop, EventLoopProxy};
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
@@ -479,6 +577,7 @@ mod os {
         window: gtk::Window,
         own: Parent,
         parent: Parent,
+        holes: RefCell<Vec<Bounds>>,
     }
 
     impl Drop for Place {
@@ -506,7 +605,7 @@ mod os {
             safely(|xlib, display| unsafe {
                 (xlib.XReparentWindow)(display, own, parent, 0, 0);
             });
-            Some(Self { window, own, parent })
+            Some(Self { window, own, parent, holes: RefCell::default() })
         }
 
         pub(super) fn build(&self, builder: WebViewBuilder, _: &Rc<Page>) -> wry::Result<WebView> {
@@ -538,6 +637,29 @@ mod os {
             } else {
                 self.window.hide();
             }
+        }
+
+        /// Leaves parts of the browser's own window uncovered, for menus and lists.
+        pub(super) fn cut(&self, _: &WebView, (left, top, right, bottom): Bounds, holes: &[Bounds]) {
+            if self.holes.borrow().as_slice() == holes {
+                return;
+            }
+            self.holes.replace(holes.to_vec());
+            if holes.is_empty() {
+                return self.window.shape_combine_region(None);
+            }
+            use gtk::cairo::{RectangleInt, Region};
+            let scale = self.window.scale_factor();
+            let area = |(x0, y0, x1, y1): Bounds| {
+                let (x0, y0) = ((x0 - left).div_euclid(scale), (y0 - top).div_euclid(scale));
+                let (x1, y1) = ((x1 - left + scale - 1).div_euclid(scale), (y1 - top + scale - 1).div_euclid(scale));
+                RectangleInt::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+            };
+            let region = Region::create_rectangle(&area((left, top, right, bottom)));
+            for hole in holes {
+                let _ = region.subtract_rectangle(&area(*hole));
+            }
+            self.window.shape_combine_region(Some(&region));
         }
 
         fn focus(&self, window: Parent) {
@@ -584,7 +706,13 @@ mod os {
             }};
         }
         // Sites that change their address without loading anything.
-        listen!(connect_uri_notify, (), |page| { page.state.changed(); });
+        listen!(connect_uri_notify, (), |page| {
+            page.filter();
+            page.state.changed();
+        });
+        if let Some(context) = view.web_context() {
+            save_downloads(&context);
+        }
         listen!(connect_is_loading_notify, (), |page| {
             page.state.loading.set(page.with(|view| view.webview().is_loading()).unwrap_or(true));
             page.state.changed();
@@ -605,7 +733,7 @@ mod os {
             true
         });
         listen!(connect_button_press_event, glib::Propagation::Proceed, |page, event| {
-            page.focus_page();
+            page.pressed();
             // The mouse's own buttons for back and forward.
             match event.button() {
                 button @ (8 | 9) => {
@@ -639,6 +767,110 @@ mod os {
         });
     }
 
+    pub(super) fn with_downloads(builder: WebViewBuilder) -> WebViewBuilder {
+        builder
+    }
+
+    /// Lists what the pages of a context save.
+    fn save_downloads(context: &webkit2gtk::WebContext) {
+        use glib::gobject_ffi::{G_SIGNAL_MATCH_ID, g_signal_handler_disconnect, g_signal_handler_find, g_signal_lookup};
+        use glib::translate::{IntoGlib, ToGlibPtr};
+        use glib::types::StaticType;
+        // wry answers first, with each view once more, and would save to the current folder.
+        // SAFETY: the context is alive, and its class has a signal with this name.
+        unsafe {
+            let signal = g_signal_lookup(
+                c"download-started".as_ptr(),
+                webkit2gtk::WebContext::static_type().into_glib(),
+            );
+            let context: *mut webkit2gtk::ffi::WebKitWebContext = context.to_glib_none().0;
+            // GLib can do this at once only since 2.78, and before does nothing.
+            loop {
+                let handler = g_signal_handler_find(
+                    context.cast(), G_SIGNAL_MATCH_ID, signal, 0,
+                    std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+                );
+                if handler == 0 {
+                    break;
+                }
+                g_signal_handler_disconnect(context.cast(), handler);
+            }
+        }
+        context.connect_download_started(|_, download| {
+            let file: Rc<RefCell<Option<WebFile>>> = Rc::default();
+            let own = file.clone();
+            download.connect_decide_destination(move |download, name| {
+                let response = download.response();
+                let url = download.request().and_then(|request| request.uri());
+                let length = response.as_ref().map(|response| response.content_length());
+                let mime_type = response.and_then(|response| response.mime_type());
+                let begun = url.and_then(|url| Url::parse(&url).ok()).and_then(|url| {
+                    let length = length.filter(|length| *length > 0);
+                    super::super::downloads()?.begin_web(&url, name, mime_type.map(Into::into), length)
+                });
+                match begun {
+                    Some(begun) => {
+                        // The place is taken already, by an empty file.
+                        download.set_allow_overwrite(true);
+                        let place = begun.place();
+                        let place = glib::filename_to_uri(&place, None);
+                        download.set_destination(place.as_deref().unwrap_or_default());
+                        own.replace(Some(begun));
+                    }
+                    None => download.cancel(),
+                }
+                true
+            });
+            let own = file.clone();
+            download.connect_received_data(move |download, _| {
+                let received = download.received_data_length();
+                let is_wanted = own.borrow_mut().as_mut().is_none_or(|file| file.received(received));
+                if !is_wanted {
+                    download.cancel();
+                }
+            });
+            let own = file.clone();
+            download.connect_failed(move |_, error| {
+                let failed = own.take();
+                if let Some(failed) = failed {
+                    failed.finish(Err(error.message().to_owned()));
+                }
+            });
+            download.connect_finished(move |_| {
+                let done = file.take();
+                if let Some(done) = done {
+                    done.finish(Ok(()));
+                }
+            });
+        });
+    }
+
+    pub(super) fn set_filters(view: &WebView, filters: &[blocking::Filter], script: Option<&str>) {
+        use glib::translate::ToGlibPtr;
+        use webkit2gtk::{UserContentInjectedFrames, UserContentManagerExt, UserScriptInjectionTime};
+        let Some(manager) = view.webview().user_content_manager() else { return };
+        manager.remove_all_filters();
+        for filter in filters {
+            // SAFETY: the manager takes a reference of its own.
+            unsafe {
+                webkit2gtk::ffi::webkit_user_content_manager_add_filter(
+                    manager.to_glib_none().0, filter.as_ptr(),
+                );
+            }
+        }
+        // Only wry's, which nothing here uses, and the one from here.
+        manager.remove_all_scripts();
+        if let Some(script) = script {
+            manager.add_script(&webkit2gtk::UserScript::new(
+                script,
+                UserContentInjectedFrames::AllFrames,
+                UserScriptInjectionTime::Start,
+                &[],
+                &[],
+            ));
+        }
+    }
+
     pub(super) fn title(view: &WebView) -> Option<String> {
         view.webview().title().map(Into::into)
     }
@@ -663,11 +895,13 @@ mod os {
     use objc2_06::runtime::{AnyObject, NSObjectProtocol};
     use objc2_06::sel;
     use objc2_app_kit_03::{NSEvent, NSEventMask, NSEventModifierFlags, NSView};
+    use objc2_foundation_03::NSString;
+    use sanderling::downloads::WebFile;
+    use std::path::PathBuf;
     use std::ptr::NonNull;
     use wry::{WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtMacOS};
 
     thread_local! {
-        static PAGES: RefCell<Vec<Weak<Page>>> = const { RefCell::new(Vec::new()) };
         static KEYS: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         /// What private tabs share. Without it each would have cookies of its own.
         static PRIVATE: RefCell<Option<Retained<objc2_web_kit::WKWebViewConfiguration>>> =
@@ -730,6 +964,8 @@ mod os {
         pub(super) fn show(&self, view: &WebView, show: bool) {
             let _ = view.set_visible(show);
         }
+        /// The page is hidden there instead.
+        pub(super) fn cut(&self, _: &WebView, _: Bounds, _: &[Bounds]) {}
         pub(super) fn focus_page(&self, view: &WebView) {
             let _ = view.focus();
         }
@@ -738,7 +974,7 @@ mod os {
         }
     }
 
-    pub(super) fn attach(page: &Rc<Page>, view: &WebView) {
+    pub(super) fn attach(_: &Rc<Page>, view: &WebView) {
         // SAFETY: a plain setter on the main thread. Pages open windows only for a click.
         unsafe {
             view.webview()
@@ -746,10 +982,6 @@ mod os {
                 .preferences()
                 .setJavaScriptCanOpenWindowsAutomatically(false);
         }
-        PAGES.with_borrow_mut(|pages| {
-            pages.retain(|old| old.strong_count() > 0 && !old.ptr_eq(&Rc::downgrade(page)));
-            pages.push(Rc::downgrade(page));
-        });
         if KEYS.with_borrow(Option::is_some) {
             return;
         }
@@ -766,9 +998,65 @@ mod os {
         KEYS.set(monitor);
     }
 
+    /// Lists what pages save. The files are named by where they go.
+    pub(super) fn with_downloads(builder: WebViewBuilder) -> WebViewBuilder {
+        thread_local! {
+            static FILES: RefCell<Vec<(PathBuf, WebFile)>> = const { RefCell::new(Vec::new()) };
+        }
+        builder
+            .with_download_started_handler(|url, place| {
+                let name = place.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let begun = Url::parse(&url).ok().and_then(|url| {
+                    super::super::downloads()?.begin_web(&url, &name, None, None)
+                });
+                let Some(begun) = begun else { return false };
+                *place = begun.place();
+                // WebKit wants to make the file itself.
+                let _ = std::fs::remove_file(&place);
+                begun.watch();
+                FILES.with_borrow_mut(|files| files.push((place.clone(), begun)));
+                true
+            })
+            .with_download_completed_handler(|url, place, is_done| {
+                let file = FILES.with_borrow_mut(|files| {
+                    let index = files.iter().position(|(path, file)| match &place {
+                        Some(place) => path == place,
+                        None => file.is_from(&url),
+                    })?;
+                    Some(files.swap_remove(index).1)
+                });
+                if let Some(file) = file {
+                    file.finish(if is_done { Ok(()) } else { Err("The download failed".into()) });
+                }
+            })
+    }
+
+    pub(super) fn set_filters(view: &WebView, filters: &[blocking::Filter], script: Option<&str>) {
+        use objc2_web_kit::{WKUserScript, WKUserScriptInjectionTime};
+        let Some(thread) = objc2_06::MainThreadMarker::new() else { return };
+        // SAFETY: plain methods on the main thread.
+        unsafe {
+            let controller = view.webview().configuration().userContentController();
+            controller.removeAllContentRuleLists();
+            for filter in filters {
+                controller.addContentRuleList(filter);
+            }
+            // Only wry's, which nothing here uses, and the one from here.
+            controller.removeAllUserScripts();
+            if let Some(script) = script {
+                let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                    thread.alloc(),
+                    &NSString::from_str(script),
+                    WKUserScriptInjectionTime::AtDocumentStart,
+                    false,
+                );
+                controller.addUserScript(&script);
+            }
+        }
+    }
+
     fn is_ours(event: &NSEvent) -> bool {
-        let pages: Vec<_> = PAGES.with_borrow(|pages| pages.iter().filter_map(Weak::upgrade).collect());
-        let page = pages.into_iter().find(|page| {
+        let page = pages().into_iter().find(|page| {
             page.visible.get() && page.with(|view| has_focus(view, event)).unwrap_or_default()
         });
         let Some(page) = page else { return false };

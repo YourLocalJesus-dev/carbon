@@ -16,7 +16,7 @@ Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge 
 
 Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
 
-Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, hidden tabs are also suspended, unless they play something. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, a hidden tab closes its web view, which ends its processes, and comes back at the same address and scroll position when you choose it. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
@@ -26,13 +26,16 @@ WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carb
 
 ## Linux and macOS
 
-Websites open in WebKitGTK 4.1 on Linux and WKWebView on macOS, through [wry](https://github.com/tauri-apps/wry). Ctrl+Shift+E switches a tab to Servo and back. The browser's shortcuts, find on page, zoom, printing, private windows and crash recovery work as they do for WebView2. Filter lists and extensions only reach Servo tabs.
+Websites open in WebKitGTK 4.1 on Linux and WKWebView on macOS, through [wry](https://github.com/tauri-apps/wry). Ctrl+Shift+E switches a tab to Servo and back. The browser's shortcuts, find on page, zoom, printing, private windows and crash recovery work as they do for WebView2. Extensions only reach Servo tabs.
 
 - WebKitGTK can only be placed inside another toolkit's window on X11. On Wayland, Carbon therefore runs through XWayland. Set `CARBON_WAYLAND=1` to stay on Wayland with Servo for every page. Without an X server Carbon does the same by itself.
 - Hidden tabs close their web view after the sleep time and come back with their history and scroll position. Tabs with edited fields, playing media, session storage or a changing title stay awake.
 - Cookies and site storage are in `~/.local/share/carbon-native/WebKit` on Linux and in the system's default store on macOS. Private windows keep nothing.
-- Downloads from these tabs go to the Downloads folder and are not in Carbon's list yet.
-- The macOS code is type-checked against Apple's interfaces but has not been run on a Mac.
+- Ads and trackers are blocked with the same lists as in Servo tabs. `content_rules.rs` translates them to WebKit's own rules, which WebKit compiles once for each version of the lists. That takes about 20 seconds of one core on the very first start, and pages opened until then show ads. YouTube also gets Carbon's script that skips ads. The shield turns blocking off for a site. It does not count what was blocked in these tabs.
+- WebKit's rules know less than the lists: rules that replace scripts or change addresses are left out, and an exception only works for rules of the same kind.
+- Downloads are in Carbon's list. On macOS, a download that is cancelled there goes on until WebKit is done with it.
+- On Linux, menus and lists open over the page. On macOS and Windows the page is hidden while one is open.
+- Video in WebKitGTK needs GStreamer's plugins: `gst-plugins-good gst-plugins-bad gst-libav` on Arch, `gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav` on Debian and Ubuntu. Without them YouTube says that the browser can't play the video.
 
 ## Build on Linux
 
@@ -45,7 +48,9 @@ python3 -B native/tests/webkit.py .local/upstream/target/release/carbon-native
 .local/upstream/target/release/carbon-native
 ```
 
-The last test needs Xwayland and xdotool. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown.
+The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown. `webkit_tabs.py` checks resting and private tabs, and `webkit_features.py` ad blocking, downloads, icons and menus. With Xwayland their windows are on your desktop, so leave the mouse and keyboard alone meanwhile.
+
+`native/tests/smoke.py` tries a finished build on any of the three systems in about a minute.
 
 ## Build on Windows
 
@@ -83,6 +88,12 @@ The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView
 
 To check HTTP routing and private window isolation locally, run `node native/tests/private.mjs .local/upstream/target/release/carbon-native.exe`. The test opens four windows in sequence against a loopback server. It checks that regular cookies and local storage persist and that private sessions cannot read them or each other's data.
 
+### Packages for every system
+
+`python3 -B native/package.py` makes the `.deb` and the archive on Linux, or the disk image on a Mac, in `dist/native`. Build the Linux packages on Ubuntu 22.04, because a program needs at least the glibc that it was linked with.
+
+The workflow `.github/workflows/package.yml` does this for all three systems, installs the results and runs the tests. Start it from the Actions page, or push to `package/all`, `package/linux`, `package/macos` or `package/windows`. It attaches the packages to the run and publishes nothing. In a private repository a full run uses many of the month's free minutes, because minutes on a Mac count ten times and on Windows twice. The version is `VERSION` in `prepare.py`.
+
 ### Windows release measurements
 
 For Phase 1 startup checks, run `./native/tests/startup.ps1` from the repository root after a release build. It launches three fresh profiles, times the first responsive new-tab window, waits three seconds, then samples CPU for eight seconds. Results go to `.local/startup-*/startup.csv`. The test reports the main process only and does not flush Windows disk caches or measure first paint.
@@ -94,6 +105,17 @@ After deferring Servo filter parsing and painting before showing the window, thr
 Run `./native/tests/flash.ps1 -Exe .local/upstream/target/release/carbon-native.exe` with the desktop visible. The test opens a private window and delays a dark local page for two seconds. It checks a single client-area pixel when the test window covers it. The previous release showed white in 30 of 116 samples, and this release showed white in 0 of 96 samples. This check does not cover every frame, website or display.
 
 Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
+
+Run `python -B native/tests/webview_memory.py .local/upstream/target/release/carbon-native.exe` to measure nine tabs before and after they rest. It also checks that a closed tab comes back where it was and that drafts and session storage are kept. It presses keys, so leave the computer alone for the two minutes it takes.
+
+Three alternating runs of the build before and after this change on one GitHub machine, with nine small pages of which eight rest:
+
+| Resting tabs | Processes | Reserved memory, MiB | In memory right then, MiB |
+|---|---:|---:|---:|
+| Only suspended | 15, 15, 15 | 548, 538, 544 | 125, 190, 192 |
+| Closed where nothing is lost | 9, 9, 9 | 297, 299, 304 | 155, 152, 154 |
+
+What is in memory varies, because Windows moves parts of hidden pages out by itself. Settings of the engine (`--process-per-site`, `--enable-low-end-device-mode`, no spare renderer) made no difference and are not used.
 
 To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
 
