@@ -32,6 +32,9 @@ jobs:
     # The oldest system to support, because newer ones run what it builds.
     runs-on: ubuntu-22.04
     timeout-minutes: 330
+    env:
+      # There is a newer one too, which does not go with the headers of this Clang.
+      LIBCLANG_PATH: /usr/lib/llvm-14/lib
     steps:
       - uses: actions/checkout@v4
       - name: Make room, and get the tools

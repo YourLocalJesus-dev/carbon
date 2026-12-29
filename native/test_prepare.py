@@ -79,6 +79,11 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn('get_attribute_string_value_with_namespace(&ns!(), &LocalName::from("preserveAspectRatio"))',
                       read(prepare.SVG))
 
+    def test_mac_layers(self):
+        surface = read(prepare.SURFMAN)
+        self.assertEqual(surface.count(".setTransform("), 2)
+        self.assertNotIn("setSublayerTransform", surface)
+
     def test_background_tab_limits(self):
         tabs = read("src/tabs.rs")
         self.assertIn("SLEEP_AFTER: Duration = Duration::from_secs(5 * 60)", tabs)

@@ -100,7 +100,8 @@ def main():
     server = Server(("::1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     site = f"http://[::1]:{server.server_port}/"
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+    # macOS has a long name for its own, too long for the socket that takes addresses.
+    with tempfile.TemporaryDirectory(dir="/tmp" if MAC else None, ignore_cleanup_errors=True) as folder:
         env = {**os.environ, "HOME": folder, "XDG_DATA_HOME": folder, "XDG_CONFIG_HOME": folder,
                "XDG_CACHE_HOME": folder, "LOCALAPPDATA": folder}
         with open(report / "browser.log", "wb") as log:
