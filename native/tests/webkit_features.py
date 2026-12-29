@@ -4,6 +4,7 @@ python3 -B native/tests/webkit_features.py PROGRAM [PHOTO-FOLDER]
 Needs what webkit.py needs. Compiles the filter lists, so it takes about a minute."""
 import http.server
 from pathlib import Path
+import shutil
 import socket
 import struct
 import subprocess
@@ -16,6 +17,8 @@ import webkit
 from webkit import wait
 from webkit_tabs import browser
 
+# Older versions of ImageMagick call it convert.
+MAGICK = shutil.which("magick") or "convert"
 asked, ever = [], set()
 
 
@@ -67,9 +70,21 @@ def photo(env, path):
 
 
 def color(path, x, y):
-    text = subprocess.run(["magick", str(path), "-format", f"%[pixel:p{{{x},{y}}}]", "info:"],
+    text = subprocess.run([MAGICK, str(path), "-format", f"%[pixel:p{{{x},{y}}}]", "info:"],
                           capture_output=True, text=True, check=True).stdout
     return text.strip()
+
+
+def seen(env, path, check, seconds=8):
+    """Takes pictures until one is right. Machines without a graphics card need a while to draw."""
+    end = time.monotonic() + seconds
+    while True:
+        photo(env, path)
+        if check():
+            return True
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.2)
 
 
 def main():
@@ -108,27 +123,25 @@ def main():
         assert "/ads/banners/one.png" not in asked and "/pictures/one.png" in asked, asked
         print("blocking: an ad and its request are gone, and the rest of the page is there")
 
-        time.sleep(1)
-        photo(env, photos / "icon.png")
+        def has_icon():
+            shades = [color(photos / "icon.png", x, 20) for x in range(10, 40, 4)]
+            return any("255,0,0" in shade or "red" in shade for shade in shades)
+        assert seen(env, photos / "icon.png", has_icon), "the tab has no icon"
         assert "/icon.png" in ever and "/icon.svg" not in ever, ever
-        found = any("255,0,0" in color(photos / "icon.png", x, 20) or "red" in color(photos / "icon.png", x, 20)
-                    for x in range(10, 40, 4))
-        assert found, "the tab has no icon"
         print("icons: the tab has the icon of the site")
 
         # The main menu lies over the page, which goes on showing next to it.
         tool("mousemove", str(width - 25), "56", "click", "1")
-        time.sleep(0.7)
-        photo(env, photos / "menu.png")
-        beside, menu = (color(photos / "menu.png", x, 160) for x in (300, in_menu))
-        assert beside != menu, (beside, menu)
+        beside = color(photos / "icon.png", 300, 160)
+        assert seen(env, photos / "menu.png", lambda: color(photos / "menu.png", in_menu, 160) != beside), \
+            "the menu did not open"
+        assert color(photos / "menu.png", 300, 160) == beside, "the page is gone behind the menu"
         while not webkit.said.empty():
             webkit.said.get()
         tool("mousemove", "300", "600", "click", "1")
         wait("blocked", "pressed")
-        time.sleep(0.5)
-        photo(env, photos / "closed.png")
-        assert color(photos / "closed.png", in_menu, 160) == beside, "the menu stayed open"
+        assert seen(env, photos / "closed.png", lambda: color(photos / "closed.png", in_menu, 160) == beside), \
+            "the menu stayed open"
         print("menus: the page stays, and a click on it closes the menu")
 
         tool("mousemove", "300", "400", "click", "1")
@@ -136,13 +149,13 @@ def main():
         end = time.monotonic() + 8
         while not (folder / "report.bin").exists() and time.monotonic() < end:
             time.sleep(0.1)
-        time.sleep(0.7)
-        photo(env, photos / "download.png")
+        is_listed = seen(env, photos / "download.png",
+                         lambda: color(photos / "download.png", in_menu, 160) != beside)
         assert (folder / "report.bin").stat().st_size == 300_000
         assert [path.name for path in folder.iterdir()] == ["report.bin"], list(folder.iterdir())
-        assert color(photos / "download.png", in_menu, 160) != beside, "the list of downloads did not open"
+        assert is_listed, "the list of downloads did not open"
         tool("mousemove", "300", "600", "click", "1")
-        time.sleep(0.5)
+        time.sleep(1.5)
         tool("mousemove", "300", "400", "click", "1")
         time.sleep(1.5)
         assert sorted(path.name for path in folder.iterdir()) == ["report (1).bin", "report.bin"]

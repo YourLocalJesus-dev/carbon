@@ -773,7 +773,7 @@ mod os {
 
     /// Lists what the pages of a context save.
     fn save_downloads(context: &webkit2gtk::WebContext) {
-        use glib::gobject_ffi::{g_signal_handlers_disconnect_matched, g_signal_lookup, G_SIGNAL_MATCH_ID};
+        use glib::gobject_ffi::{G_SIGNAL_MATCH_ID, g_signal_handler_disconnect, g_signal_handler_find, g_signal_lookup};
         use glib::translate::{IntoGlib, ToGlibPtr};
         use glib::types::StaticType;
         // wry answers first, with each view once more, and would save to the current folder.
@@ -784,10 +784,17 @@ mod os {
                 webkit2gtk::WebContext::static_type().into_glib(),
             );
             let context: *mut webkit2gtk::ffi::WebKitWebContext = context.to_glib_none().0;
-            g_signal_handlers_disconnect_matched(
-                context.cast(), G_SIGNAL_MATCH_ID, signal, 0,
-                std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
-            );
+            // GLib can do this at once only since 2.78, and before does nothing.
+            loop {
+                let handler = g_signal_handler_find(
+                    context.cast(), G_SIGNAL_MATCH_ID, signal, 0,
+                    std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+                );
+                if handler == 0 {
+                    break;
+                }
+                g_signal_handler_disconnect(context.cast(), handler);
+            }
         }
         context.connect_download_started(|_, download| {
             let file: Rc<RefCell<Option<WebFile>>> = Rc::default();
