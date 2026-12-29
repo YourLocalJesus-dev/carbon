@@ -1,11 +1,10 @@
-// Windows HTTP(S) tabs. All COM calls run on the window STA.
-use super::shortcuts::{BrowserCommand, shortcut};
-use super::{Seen, Tabs};
+// Microsoft Edge WebView2. All COM calls run on the window STA.
+use super::super::shortcuts::shortcut;
+use super::{Answer, Bounds, State, wake};
 use crate::window::Window;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    time::Instant,
 };
 use url::Url;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -20,7 +19,8 @@ use windows::{
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 thread_local! {
-    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    /// All tabs share it. Asking for another one each time only costs time.
+    static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
     static STA: bool = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
 }
 
@@ -31,36 +31,15 @@ fn parent(window: &Window) -> Option<HWND> {
     Some(HWND(raw.hwnd.get() as _))
 }
 
-pub(super) fn matches(url: &Url) -> bool {
-    ENABLED.with(Cell::get) && matches!(url.scheme(), "http" | "https")
-}
-
-fn youtube(url: &Url) -> bool {
-    url.host_str().is_some_and(|host| {
-        let host = host.trim_end_matches('.');
-        host == "youtube.com" || host.ends_with(".youtube.com")
-    })
-}
-
 pub(crate) struct Page {
     window: Rc<Window>,
-    initial: Url,
+    pub(super) initial: Url,
+    pub(super) state: State,
     controller: RefCell<Option<ICoreWebView2Controller>>,
-    dirty: Cell<bool>,
-    failed: Cell<bool>,
-    renderer_lost: Cell<bool>,
-    browser_lost: Cell<bool>,
-    retried: Cell<bool>,
-    loading: Cell<bool>,
     visible: Cell<bool>,
-    content_started: Cell<bool>,
     background_restored: Cell<bool>,
-    conserve: Cell<bool>,
     low_target: Cell<Option<bool>>,
-    full: Cell<Option<bool>>,
-    action: Cell<Option<BrowserCommand>>,
-    popup: RefCell<Option<Url>>,
-    bounds: Cell<Option<(i32, i32, i32, i32)>>,
+    bounds: Cell<Option<Bounds>>,
 }
 
 impl Drop for Page {
@@ -74,8 +53,8 @@ impl Drop for Page {
 }
 
 impl Page {
-    pub(super) fn start(window: &Rc<Window>, url: &Url) -> Option<Rc<Self>> {
-        if !matches(url) || !STA.with(|v| *v) {
+    pub(in super::super) fn start(window: &Rc<Window>, url: &Url) -> Option<Rc<Self>> {
+        if !super::matches(url) || !STA.with(|v| *v) {
             return None;
         }
         let hwnd = parent(window)?;
@@ -84,22 +63,17 @@ impl Page {
             window: window.clone(),
             initial: url.clone(),
             controller: RefCell::default(),
-            dirty: Cell::default(),
-            failed: Cell::default(),
-            renderer_lost: Cell::default(),
-            browser_lost: Cell::default(),
-            retried: Cell::default(),
-            loading: Cell::new(true),
+            state: State::default(),
             visible: Cell::default(),
-            content_started: Cell::default(),
             background_restored: Cell::default(),
-            conserve: Cell::new(youtube(url)),
             low_target: Cell::default(),
-            full: Cell::default(),
-            action: Cell::default(),
-            popup: RefCell::default(),
             bounds: Cell::default(),
         });
+        page.state.loading.set(true);
+        if let Some(env) = ENVIRONMENT.with_borrow(Clone::clone) {
+            page.create(hwnd, &env);
+            return Some(page);
+        }
         let weak = Rc::downgrade(&page);
         // Don't spin a nested message loop while winit is dispatching a tab change.
         unsafe {
@@ -109,53 +83,11 @@ impl Page {
                         return Ok(());
                     };
                     let Some(env) = env.filter(|_| hr.is_ok()) else {
-                        page.fail();
+                        page.state.fail();
                         return Ok(());
                     };
-                    let done = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
-                        move |hr, c| {
-                            if let Some(page) = weak.upgrade() {
-                                if let Some(c) = c.filter(|_| hr.is_ok()) {
-                                    if let Err(e) = page.attach(c) {
-                                        eprintln!("Carbon WebView2: {e}");
-                                        page.fail();
-                                    }
-                                } else {
-                                    page.fail();
-                                }
-                            } else if let Some(c) = c {
-                                let _ = c.Close();
-                            }
-                            Ok(())
-                        },
-                    ));
-                    // Never downgrade a private tab to a regular WebView2 controller.
-                    let private = crate::private::is_private();
-                    let result = match env.cast::<ICoreWebView2Environment10>() {
-                        Ok(env) => (|| -> windows::core::Result<()> {
-                            let options = env.CreateCoreWebView2ControllerOptions()?;
-                            if private {
-                                options.SetIsInPrivateModeEnabled(true)?;
-                            }
-                            if let Ok(colors) = options.cast::<ICoreWebView2ControllerOptions3>() {
-                                let theme =
-                                    page.window.theme().unwrap_or(winit::window::Theme::Light);
-                                let [r, g, b, _] = crate::strip::colors(theme).front.components;
-                                let _ = colors.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                                    A: 255,
-                                    R: (r * 255.).round() as u8,
-                                    G: (g * 255.).round() as u8,
-                                    B: (b * 255.).round() as u8,
-                                });
-                            }
-                            env.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &done)
-                        })(),
-                        Err(e) if private => Err(e),
-                        Err(_) => env.CreateCoreWebView2Controller(hwnd, &done),
-                    };
-                    if result.is_err() {
-                        page.fail();
-                    }
+                    ENVIRONMENT.set(Some(env.clone()));
+                    page.create(hwnd, &env);
                     Ok(())
                 }));
             CreateCoreWebView2EnvironmentWithOptions(
@@ -169,13 +101,59 @@ impl Page {
         Some(page)
     }
 
-    fn changed(&self) {
-        self.dirty.set(true);
-        self.window.request_redraw();
+    fn create(self: &Rc<Self>, hwnd: HWND, env: &ICoreWebView2Environment) {
+        let weak = Rc::downgrade(self);
+        let done = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, c| {
+            if let Some(page) = weak.upgrade() {
+                if let Some(c) = c.filter(|_| hr.is_ok()) {
+                    if let Err(e) = page.attach(c) {
+                        eprintln!("Carbon WebView2: {e}");
+                        page.fail();
+                    }
+                } else {
+                    page.fail();
+                }
+            } else if let Some(c) = c {
+                unsafe {
+                    let _ = c.Close();
+                }
+            }
+            Ok(())
+        }));
+        // Never downgrade a private tab to a regular WebView2 controller.
+        let private = crate::private::is_private();
+        let result = unsafe {
+            match env.cast::<ICoreWebView2Environment10>() {
+                Ok(env) => (|| -> windows::core::Result<()> {
+                    let options = env.CreateCoreWebView2ControllerOptions()?;
+                    if private {
+                        options.SetIsInPrivateModeEnabled(true)?;
+                    }
+                    if let Ok(colors) = options.cast::<ICoreWebView2ControllerOptions3>() {
+                        let theme = self.window.theme().unwrap_or(winit::window::Theme::Light);
+                        let [r, g, b, _] = crate::strip::colors(theme).front.components;
+                        let _ = colors.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                            A: 255,
+                            R: (r * 255.).round() as u8,
+                            G: (g * 255.).round() as u8,
+                            B: (b * 255.).round() as u8,
+                        });
+                    }
+                    env.CreateCoreWebView2ControllerWithOptions(hwnd, &options, &done)
+                })(),
+                Err(e) if private => Err(e),
+                Err(_) => env.CreateCoreWebView2Controller(hwnd, &done),
+            }
+        };
+        if result.is_err() {
+            self.fail();
+        }
     }
+
+    /// The shared environment may be what is broken, so the next tab asks for a new one.
     fn fail(&self) {
-        self.failed.set(true);
-        self.changed();
+        ENVIRONMENT.set(None);
+        self.state.fail();
     }
     fn web(&self) -> Option<ICoreWebView2> {
         unsafe { self.controller.borrow().as_ref()?.CoreWebView2().ok() }
@@ -201,7 +179,7 @@ impl Page {
                 add_SourceChanged,
                 SourceChangedEventHandler,
                 |p, _args| {
-                    p.changed();
+                    p.state.changed();
                 }
             );
             listen!(
@@ -209,7 +187,7 @@ impl Page {
                 add_DocumentTitleChanged,
                 DocumentTitleChangedEventHandler,
                 |p, _args| {
-                    p.changed();
+                    p.state.changed();
                 }
             );
             listen!(
@@ -217,7 +195,7 @@ impl Page {
                 add_HistoryChanged,
                 HistoryChangedEventHandler,
                 |p, _args| {
-                    p.changed();
+                    p.state.changed();
                 }
             );
             listen!(
@@ -233,8 +211,8 @@ impl Page {
                         {
                             a.SetCancel(true)?;
                         } else {
-                            p.loading.set(true);
-                            p.changed();
+                            p.state.loading.set(true);
+                            p.state.changed();
                         }
                     }
                 }
@@ -246,8 +224,8 @@ impl Page {
                 add_ContentLoading,
                 ContentLoadingEventHandler,
                 |p, _args| {
-                    p.content_started.set(true);
-                    p.changed();
+                    p.state.started.set(true);
+                    p.state.changed();
                 }
             );
             if let Ok(v2) = web.cast::<ICoreWebView2_2>() {
@@ -265,10 +243,10 @@ impl Page {
                 add_NavigationCompleted,
                 NavigationCompletedEventHandler,
                 |p, _args| {
-                    p.content_started.set(true);
+                    p.state.started.set(true);
                     p.restore_background();
-                    p.loading.set(false);
-                    p.changed();
+                    p.state.loading.set(false);
+                    p.state.changed();
                 }
             );
             listen!(
@@ -283,12 +261,12 @@ impl Page {
                         if user.as_bool() && p.visible.get() {
                             let mut raw = PWSTR::null();
                             a.Uri(&mut raw)?;
-                            p.popup.replace(
+                            p.state.popup.replace(
                                 Url::parse(&take_pwstr(raw))
                                     .ok()
                                     .filter(|u| matches!(u.scheme(), "http" | "https")),
                             );
-                            p.changed();
+                            p.state.changed();
                         }
                     }
                 }
@@ -319,11 +297,12 @@ impl Page {
                         a.ProcessFailedKind(&mut kind)?;
                         // Defer COM work until WebView2 has returned from the callback.
                         if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
-                            p.browser_lost.set(true);
-                            p.changed();
+                            ENVIRONMENT.set(None);
+                            p.state.browser_lost.set(true);
+                            p.state.changed();
                         } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                            p.renderer_lost.set(true);
-                            p.changed();
+                            p.state.renderer_lost.set(true);
+                            p.state.changed();
                         }
                     }
                 }
@@ -336,8 +315,8 @@ impl Page {
                     let mut full = BOOL::default();
                     if let Some(w) = p.web() {
                         w.ContainsFullScreenElement(&mut full)?;
-                        p.full.set(Some(full.as_bool()));
-                        p.changed();
+                        p.state.full.set(Some(full.as_bool()));
+                        p.state.changed();
                     }
                 }
             );
@@ -359,8 +338,8 @@ impl Page {
                                 GetKeyState(0x12) < 0,
                             ) {
                                 a.SetHandled(true)?;
-                                p.action.set(Some(command));
-                                p.changed();
+                                p.state.action.set(Some(command));
+                                p.state.changed();
                             }
                         }
                     }
@@ -368,7 +347,7 @@ impl Page {
             );
             web.Navigate(&HSTRING::from(self.initial.as_str()))?;
         }
-        self.changed();
+        self.state.changed();
         Ok(())
     }
 
@@ -390,11 +369,16 @@ impl Page {
         }
     }
 
-    fn display(&self, active: bool, bounds: (i32, i32, i32, i32)) {
-        let show = active && self.content_started.get();
+    pub(super) fn display(&self, active: bool, bounds: Bounds) {
+        if active {
+            // Showing the page also wakes it up.
+            self.state.resting.set(false);
+            self.state.tried_to_rest.set(None);
+        }
+        let show = active && self.state.started.get();
         // Skip COM AddRef/Release on unchanged tabs. Hidden tabs only need
         // updated bounds when they are shown again.
-        let low = !active || self.conserve.get();
+        let low = !active;
         let resize = active && self.bounds.get() != Some(bounds);
         if !resize && self.visible.get() == show && self.low_target.get() == Some(low) {
             return;
@@ -441,12 +425,25 @@ impl Page {
             }
         }
     }
-    pub(super) fn load_url(&self, url: &Url) -> bool {
-        self.retried.set(false);
+    pub(in super::super) fn load_url(&self, url: &Url) -> bool {
+        self.state.retried.set(false);
         self.web()
             .is_some_and(|web| unsafe { web.Navigate(&HSTRING::from(url.as_str())).is_ok() })
     }
-    pub(crate) fn can_go(&self, forward: bool) -> bool {
+    pub(super) fn is_ready(&self) -> bool {
+        self.controller.borrow().is_some()
+    }
+    pub(super) fn source(&self) -> Option<Url> {
+        let mut source = PWSTR::null();
+        unsafe { self.web()?.Source(&mut source).ok()? };
+        Url::parse(&take_pwstr(source)).ok()
+    }
+    pub(super) fn title(&self) -> Option<String> {
+        let mut title = PWSTR::null();
+        unsafe { self.web()?.DocumentTitle(&mut title).ok()? };
+        Some(take_pwstr(title))
+    }
+    pub(super) fn has_history(&self, forward: bool) -> bool {
         let Some(w) = self.web() else { return false };
         let mut yes = BOOL::default();
         unsafe {
@@ -458,6 +455,67 @@ impl Page {
         }
         yes.as_bool()
     }
+    pub(super) fn retry(&self) -> bool {
+        self.web().is_some_and(|w| unsafe { w.Reload().is_ok() })
+    }
+    /// Stops a hidden page's scripts and timers. WebView2 refuses while it plays something.
+    pub(super) fn rest(self: &Rc<Self>) {
+        let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_3>().ok()) else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        let done = TrySuspendCompletedHandler::create(Box::new(move |hr, is_suspended| {
+            if let Some(page) = weak.upgrade() {
+                // It can have been chosen in the meantime.
+                let rests = hr.is_ok() && is_suspended && !page.visible.get();
+                page.state.resting.set(rests);
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = web.TrySuspend(&done);
+        }
+    }
+    /// Only where resting closes the web view.
+    pub(super) fn discard(&self) {}
+    pub(crate) fn print(&self) {
+        if let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_16>().ok()) {
+            unsafe {
+                let _ = web.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER);
+            }
+        }
+    }
+    pub(crate) fn zoom(&self) -> f32 {
+        let mut zoom = 1.0;
+        if let Some(c) = self.controller.borrow().as_ref() {
+            unsafe {
+                let _ = c.ZoomFactor(&mut zoom);
+            }
+        }
+        zoom as f32
+    }
+    pub(crate) fn set_zoom(&self, zoom: f32) {
+        if let Some(c) = self.controller.borrow().as_ref() {
+            unsafe {
+                let _ = c.SetZoomFactor(f64::from(zoom));
+            }
+        }
+    }
+    pub(super) fn script(&self, script: &str, answer: Option<&Answer>) {
+        let answer = answer.cloned();
+        let done = ExecuteScriptCompletedHandler::create(Box::new(move |hr, text| {
+            if let Some(answer) = answer.filter(|_| hr.is_ok()) {
+                answer.set(text);
+                wake();
+            }
+            Ok(())
+        }));
+        if let Some(web) = self.web() {
+            unsafe {
+                let _ = web.ExecuteScript(&HSTRING::from(script), &done);
+            }
+        }
+    }
     pub(crate) fn navigate(&self, forward: bool) {
         if let Some(w) = self.web() {
             unsafe {
@@ -466,10 +524,15 @@ impl Page {
         }
     }
     pub(crate) fn reload(&self) {
-        if let Some(w) = self.web() {
+        self.state.retried.set(false);
+        self.retry();
+    }
+    pub(crate) fn focus_page(&self) {
+        if self.visible.get()
+            && let Some(c) = self.controller.borrow().as_ref()
+        {
             unsafe {
-                self.retried.set(false);
-                let _ = w.Reload();
+                let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
     }
@@ -479,145 +542,5 @@ impl Page {
                 let _ = SetFocus(Some(hwnd));
             }
         }
-    }
-}
-
-impl Tabs {
-    pub(crate) fn enable_webview(enabled: bool) {
-        ENABLED.with(|v| v.set(enabled));
-    }
-    pub(crate) fn compat(&self) -> Option<Rc<Page>> {
-        self.tabs.borrow().get(self.active.get())?.compat.clone()
-    }
-    pub(crate) fn switch_engine(&self) {
-        if let Some(url) = self
-            .url()
-            .filter(|u| matches!(u.scheme(), "http" | "https"))
-        {
-            self.load_in(url, self.compat().is_none());
-        }
-    }
-    pub(crate) fn fit_compat(&self, visible: bool) {
-        let size = self.window.inner_size();
-        let bounds = (
-            self.side_width() as i32,
-            self.strip_height() as i32,
-            size.width as i32,
-            size.height as i32,
-        );
-        for (index, tab) in self.tabs.borrow().iter().enumerate() {
-            if let Some(p) = &tab.compat {
-                p.display(
-                    visible
-                        && index == self.active.get()
-                        && bounds.2 > bounds.0
-                        && bounds.3 > bounds.1,
-                    bounds,
-                );
-            }
-        }
-    }
-    pub(crate) fn update_compat(&self) -> Option<BrowserCommand> {
-        let link = self
-            .tabs
-            .borrow_mut()
-            .get_mut(self.active.get())
-            .and_then(|t| t.compat_link.take());
-        if let Some(url) = link {
-            self.load(url);
-        }
-        let mut action = None;
-        let mut popup = None;
-        let mut full = None;
-        let mut fallback = Vec::new();
-        let mut recovery = Vec::new();
-        for (index, tab) in self.tabs.borrow_mut().iter_mut().enumerate() {
-            let Some(p) = &tab.compat else { continue };
-            if !p.dirty.take() {
-                continue;
-            }
-            self.is_changed.set(true);
-            if p.browser_lost.get() || p.renderer_lost.take() {
-                recovery.push((index, p.clone()));
-                continue;
-            }
-            if p.failed.get() {
-                fallback.push((index, tab.url.clone().unwrap_or_else(|| p.initial.clone())));
-                continue;
-            }
-            // Never replay stale actions after returning to a background tab.
-            let pending = (p.action.take(), p.popup.take(), p.full.take());
-            if self.active.get() == index {
-                (action, popup, full) = pending;
-            }
-            let Some(w) = p.web() else { continue };
-            tab.is_loading = p.loading.get();
-            let mut source = PWSTR::null();
-            let mut title = PWSTR::null();
-            unsafe {
-                if w.Source(&mut source).is_ok()
-                    && let Ok(url) = Url::parse(&take_pwstr(source))
-                    && matches!(url.scheme(), "http" | "https")
-                {
-                    p.conserve.set(youtube(&url));
-                    tab.url = Some(url);
-                }
-                if w.DocumentTitle(&mut title).is_ok() {
-                    tab.title = take_pwstr(title);
-                }
-            }
-            if !tab.is_loading
-                && let Some(url) = tab.url.clone()
-            {
-                tab.has_page = true;
-                if !crate::private::is_private()
-                    && tab.noted.as_ref().is_none_or(|(last, _)| last != &url)
-                {
-                    tab.noted = Some((url.clone(), Instant::now()));
-                    self.seen.borrow_mut().push(Seen::Visit {
-                        url,
-                        title: tab.title.clone(),
-                        about: String::new(),
-                        is_typed: std::mem::take(&mut tab.is_chosen),
-                    });
-                }
-            }
-        }
-        // Reload the existing controller once to keep profile, history and origin
-        // intact. A second failure waits for a manual retry instead of looping.
-        for (index, p) in recovery {
-            if index == self.active.get() {
-                self.set_fullscreen(false);
-            }
-            let recovered = !p.browser_lost.get()
-                && !p.retried.replace(true)
-                && p.web().is_some_and(|w| unsafe { w.Reload().is_ok() });
-            if !recovered {
-                let mut tabs = self.tabs.borrow_mut();
-                let tab = &mut tabs[index];
-                tab.compat = None;
-                tab.title = "This page crashed. Reload it to try again.".into();
-                tab.is_loading = false;
-                tab.has_page = false;
-                tab.icon = None;
-                self.is_switched.set(true);
-            }
-        }
-        for (index, url) in fallback {
-            let page = self.new_page(url);
-            if self.active.get() != index {
-                page.hide();
-            }
-            let mut tabs = self.tabs.borrow_mut();
-            tabs[index].compat = None;
-            tabs[index].webview = Some(page);
-        }
-        if let Some(full) = full {
-            self.set_fullscreen(full);
-        }
-        if let Some(url) = popup {
-            self.open(Some(url), true);
-        }
-        action
     }
 }
