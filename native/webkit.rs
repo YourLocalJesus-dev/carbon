@@ -1,7 +1,6 @@
 // The system's WebKit, through wry: WebKitGTK on Linux and WKWebView on macOS.
-use super::super::MAY_SLEEP;
 use super::super::shortcuts::{shortcut, system_shortcut};
-use super::{Answer, Bounds, State, blocking, is_web, wake};
+use super::{Answer, Bounds, State, blocking, is_web, may_close, wake};
 use crate::tabs::shortcuts::{BrowserCommand, PageCommand};
 use crate::window::Window;
 #[cfg(target_os = "linux")]
@@ -313,14 +312,10 @@ impl Page {
 
     /// Asks whether the page would lose anything. `discard` follows if not.
     pub(super) fn rest(&self) {
-        // What a site stores for one tab ends with its web view.
-        let script = format!(
-            "(() => {{ try {{ if (sessionStorage.length) return null; }} catch {{}} return {MAY_SLEEP}; }})()"
-        );
-        self.script(&script, Some(&self.state.may_rest));
+        self.script(&may_close(), Some(&self.state.may_rest));
     }
     /// Closes the web view, which is most of a page's memory, and keeps its history.
-    pub(super) fn discard(&self) {
+    pub(super) fn discard(self: &Rc<Self>, _scroll: &str) {
         if self.visible.get() {
             return;
         }

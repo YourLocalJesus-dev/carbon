@@ -16,7 +16,7 @@ Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge 
 
 Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
 
-Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, hidden tabs are also suspended, unless they play something. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, a hidden tab closes its web view, which ends its processes, and comes back at the same address and scroll position when you choose it. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
@@ -105,6 +105,8 @@ After deferring Servo filter parsing and painting before showing the window, thr
 Run `./native/tests/flash.ps1 -Exe .local/upstream/target/release/carbon-native.exe` with the desktop visible. The test opens a private window and delays a dark local page for two seconds. It checks a single client-area pixel when the test window covers it. The previous release showed white in 30 of 116 samples, and this release showed white in 0 of 96 samples. This check does not cover every frame, website or display.
 
 Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
+
+Run `python -B native/tests/webview_memory.py .local/upstream/target/release/carbon-native.exe` to measure nine tabs before and after they rest. It also checks that a closed tab comes back where it was and that drafts and session storage are kept. It presses keys, so leave the computer alone for the two minutes it takes.
 
 To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
 

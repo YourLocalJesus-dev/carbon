@@ -76,6 +76,15 @@ pub(super) fn matches(url: &Url) -> bool {
     ENABLED.with(Cell::get) && is_web(url)
 }
 
+/// A script that says where the page is scrolled to, or null if closing its web view would lose
+/// something. What a site stores for one tab ends with the web view.
+fn may_close() -> String {
+    format!(
+        "(() => {{ try {{ if (sessionStorage.length) return null; }} catch {{}} return {}; }})()",
+        super::MAY_SLEEP
+    )
+}
+
 fn is_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
@@ -265,11 +274,16 @@ impl Tabs {
             let Some(p) = tab.compat.clone() else { continue };
             let state = &p.state;
             if let Some(answer) = state.may_rest.take()
-                && answer.starts_with('[')
                 && tab.left_at.is_some()
                 && !tab.is_loading
             {
-                p.discard();
+                if answer.starts_with('[') {
+                    p.discard(&answer);
+                } else {
+                    // Only Windows can let a page rest without closing it.
+                    #[cfg(windows)]
+                    p.suspend();
+                }
             }
             state.fetch_icon(icon_size);
             let picture = state.picture.lock().unwrap_or_else(PoisonError::into_inner).take();

@@ -183,4 +183,5 @@ jobs:
           ls "$folder"
           cp "$RUNNER_TEMP"/mesa/x64/{opengl32,libgallium_wgl}.dll "$folder"
           python -B native/tests/smoke.py "$folder/carbon-native.exe" report/smoke
+          python -B native/tests/webview_memory.py "$folder/carbon-native.exe"
       - *report
