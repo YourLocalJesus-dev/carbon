@@ -54,6 +54,14 @@ pub(crate) fn connect(
     DOWNLOADER.set(Some(downloader));
 }
 
+/// What the shield says about a website while blocking is on.
+pub(crate) fn blocking_status() -> &'static str {
+    #[cfg(windows)]
+    return "Ads are only blocked in Servo tabs";
+    #[cfg(not(windows))]
+    blocking::status()
+}
+
 #[cfg(not(windows))]
 fn downloads() -> Option<Downloads> {
     DOWNLOADS.with_borrow(Clone::clone)

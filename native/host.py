@@ -173,8 +173,7 @@ impl DownloadHandler for Downloads {""")
                 let status = match shield.blocked {""", """            let is_web = self.tabs.compat().is_some();
             let (status, change) = if shield.is_on {
                 let status = match shield.blocked {
-                    _ if is_web && cfg!(windows) => "Ads are only blocked in Servo tabs".to_owned(),
-                    _ if is_web => "Ads and trackers are blocked on this page".to_owned(),""")
+                    _ if is_web => crate::tabs::compat::blocking_status().to_owned(),""")
     if path == "src/tabs.rs":
         entry = '    fn prepare(&self, builder: WebViewBuilder) -> WebViewBuilder {'
         change(entry, entry + '\n        sanderling::ad_block::lists::activate(&self.ad_blocker);')

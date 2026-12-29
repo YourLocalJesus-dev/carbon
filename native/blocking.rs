@@ -166,6 +166,15 @@ pub(super) fn filters(url: &Url) -> Option<Vec<Filter>> {
     .flatten()
 }
 
+/// What the shield says about pages while blocking is on.
+pub(super) fn status() -> &'static str {
+    match with(|blocking| blocking.state) {
+        Some(State::Ready) => "Ads and trackers are blocked on this page",
+        Some(State::Failed) | None => "Ads can't be blocked: the filter lists failed",
+        Some(_) => "Getting the filter lists ready, once",
+    }
+}
+
 /// Jumps over the ads in YouTube's videos, which come from the site itself.
 pub(super) fn script() -> String {
     format!(
