@@ -108,6 +108,15 @@ Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe
 
 Run `python -B native/tests/webview_memory.py .local/upstream/target/release/carbon-native.exe` to measure nine tabs before and after they rest. It also checks that a closed tab comes back where it was and that drafts and session storage are kept. It presses keys, so leave the computer alone for the two minutes it takes.
 
+Three alternating runs of the build before and after this change on one GitHub machine, with nine small pages of which eight rest:
+
+| Resting tabs | Processes | Reserved memory, MiB | In memory right then, MiB |
+|---|---:|---:|---:|
+| Only suspended | 15, 15, 15 | 548, 538, 544 | 125, 190, 192 |
+| Closed where nothing is lost | 9, 9, 9 | 297, 299, 304 | 155, 152, 154 |
+
+What is in memory varies, because Windows moves parts of hidden pages out by itself. Settings of the engine (`--process-per-site`, `--enable-low-end-device-mode`, no spare renderer) made no difference and are not used.
+
 To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
 
 ```powershell
