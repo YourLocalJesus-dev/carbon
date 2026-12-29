@@ -65,7 +65,9 @@ def wait(page, what, check=lambda _: True, seconds=30):
 
 
 def memory(main):
-    """The private working set in MiB of Carbon and its web views, and how many processes they are."""
+    """Of Carbon and its web views in MiB: the private working set, which is what is in memory right
+    now, and all that they have reserved for themselves, some of which Windows may have moved to the
+    disk. Then how many processes they are."""
     script = f"""
         $rows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name LIKE 'carbon-native%' OR Name LIKE 'msedgewebview2%'")
         $ids = @({main})
@@ -74,11 +76,12 @@ def memory(main):
           $ids += $new
         }} while ($new.Count)
         $group = @($rows | Where-Object {{ $_.IDProcess -in $ids }})
-        "$(($group | Measure-Object WorkingSetPrivate -Sum).Sum/1MB) $($group.Count)"
+        "$(($group | Measure-Object WorkingSetPrivate -Sum).Sum/1MB) $(($group | Measure-Object PrivateBytes -Sum).Sum/1MB) $($group.Count)"
     """
     answer = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True,
                             text=True, check=True).stdout.split()
-    return float(answer[0].replace(",", ".")), int(answer[1])
+    in_memory, reserved = (float(number.replace(",", ".")) for number in answer[:2])
+    return in_memory, reserved, int(answer[2])
 
 
 def press(number):
@@ -116,11 +119,12 @@ def main():
             before = memory(process.pid)
             time.sleep(45)
             after = memory(process.pid)
-            print(f"{len(names)} tabs: {before[0]:.0f} MiB in {before[1]} processes, "
-                  f"and {after[0]:.0f} MiB in {after[1]} once all but one rest", flush=True)
+            for when, (in_memory, reserved, processes) in ("open", before), ("resting", after):
+                print(f"{len(names)} tabs, {when}: {in_memory:.0f} MiB in memory, {reserved:.0f} MiB "
+                      f"reserved, {processes} processes", flush=True)
             if only_measure:
                 return
-            assert after[1] <= before[1] - PLAIN + 1, "resting tabs still have their processes"
+            assert after[2] <= before[2] - PLAIN + 1, "resting tabs still have their processes"
             press(1)
             wait("plain1", "open")
             wait("plain1", "scroll", lambda event: event["y"] == 700)
