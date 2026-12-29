@@ -255,8 +255,9 @@ def build_environment(debug):
 
 
 def main():
-    if not SOURCE.exists():
-        SOURCE.mkdir(parents=True)
+    # The folder may hold only what an earlier build has left in a cache.
+    if not (SOURCE/".git").exists():
+        SOURCE.mkdir(parents=True,exist_ok=True)
         git("init","-q")
         git("fetch","--depth=1",REMOTE,REV)
         git("checkout","--detach","FETCH_HEAD")
