@@ -37,12 +37,25 @@ def between(text,start,end,replacement):
     return text[:a]+replacement+text[text.index(end,a):]
 
 
+def merge_lock(text,changes):
+    """Put the packages of webview.lock, which are new or have other dependencies, into Cargo.lock."""
+    def packages(text):
+        head,*blocks=text.strip().split("[[package]]\n")
+        found={}
+        for block in blocks:
+            name,version=(line.split('"')[1] for line in block.splitlines()[:2])
+            order=[int(part) if part.isdigit() else 0
+                   for part in version.split("+")[0].split("-")[0].split(".")]
+            found[name,order[0],order[1],order[2],version]=block.strip()
+        return head,found
+    head,known=packages(text)
+    known.update(packages(changes)[1])
+    return head+"\n\n".join("[[package]]\n"+known[key] for key in sorted(known))+"\n"
+
+
 def adapt(path,text):
     if path=="Cargo.lock":
-        deps=' "windows-sys 0.61.2",\n "winit",\n "winresource",'
-        text=replace(text,deps,' "webview2-com",\n "windows",\n'+deps)
-        anchor='[[package]]\nname = "weezl"'
-        return replace(text,anchor,(HERE/'webview.lock').read_text('utf8').strip()+'\n\n'+anchor)
+        return merge_lock(text,(HERE/'webview.lock').read_text('utf8'))
     if path == SERVO:
         return replace(text, "        while self.spin_event_loop() {", """        // The final window has already saved its session. A closed media
         // process may never acknowledge shutdown. Don't keep the profile locked.
@@ -61,6 +74,26 @@ def adapt(path,text):
         text=replace(text, target, target + """
 webview2-com = "=0.39.1"
 windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }""")
+        mac = "[target.'cfg(target_os = \"macos\")'.dependencies]"
+        text=replace(text, mac, """[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# The system's WebKit for websites, as WebView2 is on Windows.
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The versions that wry uses.
+gdkx11 = "0.19"
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_38"] }
+# The version that winit uses.
+x11-dl = "2.21"
+
+""" + mac + """
+# The versions that wry uses.
+block2 = "0.6"
+objc2_06 = { package = "objc2", version = "0.6" }
+objc2_app_kit_03 = { package = "objc2-app-kit", version = "0.3" }
+objc2-web-kit = "0.3"
+""".rstrip("\n"))
         return replace(text,'default-run = "sanderling"',
             'default-run = "carbon-native"\n\n[[bin]]\nname = "carbon-native"\npath = "src/main.rs"')
     if path=="build.rs":
@@ -147,6 +180,22 @@ def stage(output):
     shutil.copytree(SOURCE / "lists", output / "lists", dirs_exist_ok=True)
 
 
+def memory_gib():
+    """This computer's memory, or 16 if it does not say."""
+    try:
+        if os.name != "nt":
+            return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        import ctypes
+        # MEMORYSTATUSEX: its own length, a percentage, then the total and six more numbers.
+        status = (ctypes.c_uint64 * 8)()
+        ctypes.cast(status, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(status):
+            return status[1] / 2**30
+    except (AttributeError, OSError, ValueError):
+        pass
+    return 16
+
+
 def build_environment(debug):
     env = os.environ.copy()
     tools = ROOT / ".local/engine-tools"
@@ -159,15 +208,19 @@ def build_environment(debug):
                                        str(tools / "bin"), env["PATH"]])
     env.setdefault("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
     env.setdefault("RUSTUP_TOOLCHAIN", "nightly-2026-12-17")
-    env.setdefault("CARGO_BUILD_JOBS", "3")
+    # The largest crates take about 4 GiB each while they compile.
+    memory = memory_gib()
+    env.setdefault("CARGO_BUILD_JOBS", str(max(3, min(os.cpu_count() or 3, int(memory // 4)))))
     env.setdefault("CARGO_INCREMENTAL", "0")
     if debug:
         env.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     else:
-        # Optimize within each crate, bounding peak memory on 16 GB Windows PCs.
+        # Optimize across crates, as the upstream project does for its downloads, unless that
+        # could exhaust the memory of a 16 GB computer.
+        has_room = memory >= 24
         env.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "3")
-        env.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "8")
-        env.setdefault("CARGO_PROFILE_RELEASE_LTO", "false")
+        env.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1" if has_room else "8")
+        env.setdefault("CARGO_PROFILE_RELEASE_LTO", "thin" if has_room else "false")
         env.setdefault("CARGO_PROFILE_RELEASE_STRIP", "symbols")
     return env
 

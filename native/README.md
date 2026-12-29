@@ -1,6 +1,6 @@
 # Carbon Native
 
-This experimental edition uses a Rust browser shell, a modified Servo engine and a separate JavaScript engine. It has its own tabs, site tiles, filter lists, history and settings. WebView2 handles websites by default. Use test pages and avoid private data, passwords and financial sites.
+This experimental edition uses a Rust browser shell, a modified Servo engine and a separate JavaScript engine. It has its own tabs, site tiles, filter lists, history and settings. The system's web view handles websites by default: WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. Use test pages and avoid private data, passwords and financial sites.
 
 ## Install on Windows
 
@@ -16,13 +16,36 @@ Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge 
 
 Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
 
-Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs and YouTube request WebView2's low memory target. This is a hint, not a hard RAM limit. Video resolution, ads, buffering and other tabs affect actual usage.
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, hidden tabs are also suspended, unless they play something. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
 To test recovery, run `node native/tests/recovery.mjs .local/upstream/target/release/carbon-native.exe` from the project root with Node 22.4 or newer. A disposable profile opens a loopback page and enables a temporary local debugging port. The test deliberately stops the page renderer twice, checks that its cookie survives the first reload and verifies the second failure stops at a crash message.
 
 WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carbon Native\WebView2`. Native extensions and Servo filter lists don't run inside them. Clearing Servo data doesn't clear this folder. To reset these tabs' site data, close Carbon Native and remove only that WebView2 folder.
+
+## Linux and macOS
+
+Websites open in WebKitGTK 4.1 on Linux and WKWebView on macOS, through [wry](https://github.com/tauri-apps/wry). Ctrl+Shift+E switches a tab to Servo and back. The browser's shortcuts, find on page, zoom, printing, private windows and crash recovery work as they do for WebView2. Filter lists and extensions only reach Servo tabs.
+
+- WebKitGTK can only be placed inside another toolkit's window on X11. On Wayland, Carbon therefore runs through XWayland. Set `CARBON_WAYLAND=1` to stay on Wayland with Servo for every page. Without an X server Carbon does the same by itself.
+- Hidden tabs close their web view after the sleep time and come back with their history and scroll position. Tabs with edited fields, playing media, session storage or a changing title stay awake.
+- Cookies and site storage are in `~/.local/share/carbon-native/WebKit` on Linux and in the system's default store on macOS. Private windows keep nothing.
+- Downloads from these tabs go to the Downloads folder and are not in Carbon's list yet.
+- The macOS code is type-checked against Apple's interfaces but has not been run on a Mac.
+
+## Build on Linux
+
+Install Rust through rustup, Python 3.10 or newer, Clang, CMake, pkg-config and the development files of WebKitGTK 4.1, GTK 3, fontconfig and FreeType. On Arch these are `clang cmake pkgconf webkit2gtk-4.1 fontconfig freetype2`. On Debian and Ubuntu they are `clang cmake pkg-config libwebkit2gtk-4.1-dev libfontconfig-dev libfreetype-dev`.
+
+```sh
+python3 -B native/prepare.py --build
+python3 -B native/test_prepare.py
+python3 -B native/tests/webkit.py .local/upstream/target/release/carbon-native
+.local/upstream/target/release/carbon-native
+```
+
+The last test needs Xwayland and xdotool. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown.
 
 ## Build on Windows
 
@@ -45,7 +68,7 @@ Windows stores this edition’s data under `%LOCALAPPDATA%\Carbon Native`. App u
 
 ## Package and test
 
-The release build uses Rust optimization level 3, eight code generation units per crate and stripped symbols. It skips cross-crate link-time optimization to keep the build within the memory available on a 16 GB PC. Development builds include extra assertions. The browser is mostly Rust with some native C and C++ dependencies.
+The release build uses Rust optimization level 3 and stripped symbols. With 24 GB of memory or more it also uses one code generation unit per crate and thin link-time optimization across crates. Smaller PCs use eight units and skip the cross-crate step to stay within their memory. The number of parallel jobs follows the memory and processor. Set `CARGO_BUILD_JOBS` or the `CARGO_PROFILE_RELEASE_*` variables to choose for yourself. Development builds include extra assertions. The browser is mostly Rust with some native C and C++ dependencies.
 
 To produce the installer, install Inno Setup 6 and cargo-about 0.9.3, then run the following from the Carbon folder. The packager finds ISCC.exe on PATH or under `.local/installer/inno/tools`. It generates license notices from the locked dependencies.
 

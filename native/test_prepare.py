@@ -17,7 +17,7 @@ class PreparedBrowser(unittest.TestCase):
         self.assertLess(reveal.index("self.draw()"), reveal.index("set_visible(true)"))
         self.assertEqual(browser.count("window.reveal(&self.options)"), 2)
         tabs = read("src/tabs.rs")
-        self.assertIn("active && self.content_started.get()", tabs)
+        self.assertIn("active && self.state.started.get()", tabs)
         self.assertIn("SetDefaultBackgroundColor", tabs)
 
     def test_servo_lists_start_before_page_creation(self):
@@ -30,15 +30,34 @@ class PreparedBrowser(unittest.TestCase):
 
     def test_webview_host(self):
         tabs = read("src/tabs.rs")
-        self.assertIn('ENABLED.with(Cell::get) && matches!(url.scheme(), "http" | "https")', tabs)
-        self.assertIn('Tabs::enable_webview(!options.is_hidden())', read("src/browser.rs"))
+        self.assertIn('ENABLED.with(Cell::get) && is_web(url)', tabs)
+        self.assertIn('Tabs::enable_webview(has_web, waker.clone_box())', read("src/browser.rs"))
         self.assertIn("options.SetIsInPrivateModeEnabled(true)?", tabs)
         self.assertIn("p.load_url(&url)", tabs)
-        self.assertIn("!active || self.conserve.get()", tabs)
+        # The page that shows gets all the memory it wants, also YouTube.
+        self.assertIn("let low = !active;", tabs)
         self.assertIn('self.tabs.fit_compat(', read("src/browser.rs"))
         self.assertIn('("e", _) if modifiers == command_shift => self.tabs.switch_engine()', read("src/browser.rs"))
         self.assertIn('name = "webview2-com"', read("Cargo.lock"))
         self.assertNotIn("remote-debugging-port", tabs)
+
+    def test_every_system_has_a_web_view(self):
+        tabs, browser = read("src/tabs.rs"), read("src/browser.rs")
+        for part in ("mod shortcuts", "mod compat", "mod page"):
+            self.assertIn(part, tabs)
+        self.assertIn('wry = { version = "=0.58.2"', read("Cargo.toml"))
+        self.assertIn('name = "webkit2gtk"', read("Cargo.lock"))
+        # Private tabs must not reach the regular profile.
+        self.assertIn("webkit2gtk::WebContext::new_ephemeral()", tabs)
+        self.assertIn("builder.with_incognito(true)", tabs)
+        self.assertIn(".filter(|_| !crate::private::is_private())", tabs)
+        # Hidden pages rest, and a minimized window hides its page without a redraw.
+        self.assertIn("self.rest_compat(now, sleep_after)", tabs)
+        self.assertEqual(browser.count("self.fit_web();"), 2)
+
+    def test_lockfile_merge(self):
+        original = prepare.git("show", prepare.REV + ":Cargo.lock").decode()
+        self.assertEqual(prepare.merge_lock(original, ""), original)
 
     def test_revision(self):
         self.assertEqual(prepare.git("rev-parse", "HEAD").decode().strip(), prepare.REV)
