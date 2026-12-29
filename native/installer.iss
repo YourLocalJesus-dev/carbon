@@ -3,8 +3,8 @@
 AppId=CarbonNative.Desktop{code:TestSuffix}
 UsePreviousLanguage=no
 AppName=Carbon Native
-AppVersion=0.1.0-preview.5
-VersionInfoVersion=0.1.0.5
+AppVersion={#Version}
+VersionInfoVersion={#Numbers}
 DefaultDirName={userpf}\Carbon Native{code:TestSuffix}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

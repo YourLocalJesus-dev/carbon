@@ -13,6 +13,7 @@ SOURCE = ROOT / ".local/upstream"
 TARGET = ROOT / ".local/upstream/target"
 PREVIOUS = "23ec5f6c574c6c670c839f2a8b0b312a6c4f6e50"
 REV = "e58fa355d0a5ce4626c8d88d5cbb0685f9652806"
+VERSION = "0.1.0-preview.6"
 REMOTE = "https://github.com/sanderlingbrowser/sanderling.git"
 SVG = "engine/servo-script/dom/svg/svgsvgelement.rs"
 SERVO = "engine/servo/servo.rs"
@@ -92,6 +93,7 @@ x11-dl = "2.21"
 block2 = "0.6"
 objc2_06 = { package = "objc2", version = "0.6" }
 objc2_app_kit_03 = { package = "objc2-app-kit", version = "0.3" }
+objc2_foundation_03 = { package = "objc2-foundation", version = "0.3" }
 objc2-web-kit = "0.3"
 """.rstrip("\n"))
         return replace(text,'default-run = "sanderling"',

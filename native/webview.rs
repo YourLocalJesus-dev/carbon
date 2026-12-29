@@ -369,7 +369,7 @@ impl Page {
         }
     }
 
-    pub(super) fn display(&self, active: bool, bounds: Bounds) {
+    pub(super) fn display(&self, active: bool, bounds: Bounds, _: &[Bounds]) {
         if active {
             // Showing the page also wakes it up.
             self.state.resting.set(false);

@@ -4,4 +4,4 @@ This preview uses a new browser engine. Some sites and protected video services 
 
 Close any open Carbon Native windows before installing. Your settings, bookmarks and history stay in your separate Carbon Native profile when you uninstall.
 
-Websites use the Microsoft Edge WebView2 Runtime by default. Install the runtime separately if missing. WebView2 has separate site data and does not use Carbon's Servo filter lists or extensions. Press Ctrl+Shift+E to switch engines on a web page. Install new versions manually.
+Websites use the Microsoft Edge WebView2 Runtime by default. Install the runtime separately if missing. WebView2 has separate site data and does not use Carbon's filter lists or extensions, so ads are only blocked in Servo tabs on Windows. Press Ctrl+Shift+E to switch engines on a web page. Install new versions manually.

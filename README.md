@@ -1,8 +1,19 @@
 # Carbon Native
 
-Carbon Native is the only supported build in this repository. It is a browser with a Rust interface that shows websites in the system's own web view: Microsoft Edge WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. Servo is the alternative renderer. The installer is for Windows x64. Linux builds from source, and the macOS version has not been run yet.
+Carbon Native is the only supported build in this repository. It is a browser with a Rust interface that shows websites in the system's own web view: Microsoft Edge WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. Servo is the alternative renderer. The [releases](https://github.com/YourLocalJesus-dev/carbon/releases) have packages for Windows x64, Linux x64 and Macs with Apple silicon.
 
-## Run the browser
+## Install
+
+| System | File | How |
+|---|---|---|
+| Windows 10 and later | `Installer.exe` | Open it |
+| Ubuntu 22.04, Debian 12 and later | `.deb` | `sudo apt install ./FILE.deb` |
+| Other Linux | `.tar.xz` | Unpack it and run `./install.sh`. Needs WebKitGTK 4.1, and GStreamer's good, bad and libav plugins for video |
+| macOS 12 and later, Apple silicon | `.dmg` | Drag it to Applications. The first time, allow it in System Settings → Privacy & Security |
+
+Nothing is signed by a publisher yet, so Windows and macOS warn about it. Compare the SHA-256 with the file next to the download.
+
+## Run a local build
 
 After building, double-click **Open Carbon Native.cmd**. To install it, close Carbon Native and run **dist/native/Installer.exe**. The preview is unsigned. Avoid sensitive logins.
 

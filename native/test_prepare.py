@@ -86,6 +86,15 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn("field.value !== field.defaultValue", tabs)
         self.assertIn("!media.paused && !media.ended", tabs)
 
+    def test_web_downloads_and_filters(self):
+        self.assertIn("fn begin_web(", read("src/downloads.rs"))
+        browser = read("src/browser.rs")
+        self.assertIn("compat::connect(", browser)
+        self.assertIn("PageCommand::Dismiss", browser)
+        # Both build systems and the packages take the version from one place.
+        self.assertRegex(prepare.VERSION, r"^\d+\.\d+\.\d+(-[0-9a-z.]+)?$")
+        self.assertIn("AppVersion={#Version}", (prepare.HERE / "installer.iss").read_text("utf8"))
+
     def test_local_bundle(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)

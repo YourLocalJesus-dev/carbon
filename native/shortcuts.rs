@@ -31,6 +31,8 @@ pub(crate) enum PageCommand {
     /// From 1. The last tab is 9.
     Select(usize),
     CloseWindow,
+    /// Closes menus and leaves the address bar.
+    Dismiss,
 }
 
 pub(crate) fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<BrowserCommand> {

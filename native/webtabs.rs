@@ -2,6 +2,9 @@
 // and WKWebView on macOS. `Page` is what differs. All of it runs on the thread with the windows.
 use super::shortcuts::BrowserCommand;
 use super::{Seen, Tabs};
+use crate::{picture, strip};
+use sanderling::ad_block::{AdBlocker, lists::Folders};
+use sanderling::downloads::Downloads;
 pub(crate) use page::Page;
 #[cfg(target_os = "linux")]
 pub(crate) use page::{arm, event_loop, pump};
@@ -12,10 +15,53 @@ use std::{
     time::{Duration, Instant},
 };
 use url::Url;
+use vello_cpu::Pixmap;
+
+/// A site's icon is not to be larger, in bytes.
+const LARGEST_ICON: usize = 1 << 20;
+/// Names the best picture that the page has for itself. Drawings are left out, which nothing here can
+/// read.
+const FIND_ICON: &str = r#"(() => {
+    const links = [...document.querySelectorAll('link[rel~="icon" i], link[rel~="apple-touch-icon" i]')];
+    const isPicture = ({ href, type }) => href && !/svg/i.test(type) && !/\.svg([?#]|$)/i.test(href) && !/^data:image\/svg/i.test(href);
+    const size = ({ rel, sizes }) => parseInt(sizes?.value) || (/apple/i.test(rel) ? 180 : 16);
+    // The smallest that is sharp enough.
+    const order = (link) => size(link) >= 32 ? size(link) : 1000 - size(link);
+    const best = links.filter(isPicture).sort((a, b) => order(a) - order(b))[0];
+    return best?.href ?? new URL('/favicon.ico', location.href).href;
+})()"#;
 
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     static WAKER: RefCell<Option<Box<dyn servo::EventLoopWaker>>> = const { RefCell::new(None) };
+    static DOWNLOADS: RefCell<Option<Downloads>> = const { RefCell::new(None) };
+    static DOWNLOADER: RefCell<Option<servo::Downloader>> = const { RefCell::new(None) };
+}
+
+/// Gives the web views what the engine's own pages use too.
+pub(crate) fn connect(
+    blocker: &Arc<AdBlocker>,
+    folders: &Folders,
+    downloads: Option<&Downloads>,
+    downloader: servo::Downloader,
+) {
+    #[cfg(not(windows))]
+    blocking::set_up(blocker.clone(), folders.clone());
+    // WebView2 has no filters for these lists.
+    #[cfg(windows)]
+    let _ = (blocker, folders);
+    DOWNLOADS.set(downloads.cloned());
+    DOWNLOADER.set(Some(downloader));
+}
+
+#[cfg(not(windows))]
+fn downloads() -> Option<Downloads> {
+    DOWNLOADS.with_borrow(Clone::clone)
+}
+
+/// For other threads.
+fn waker() -> Option<Box<dyn servo::EventLoopWaker>> {
+    WAKER.with_borrow(|waker| waker.as_ref().map(|waker| waker.clone_box()))
 }
 
 pub(super) fn matches(url: &Url) -> bool {
@@ -62,6 +108,12 @@ struct State {
     may_rest: Answer,
     resting: Cell<bool>,
     tried_to_rest: Cell<Option<Instant>>,
+    /// Whether the page that shows has been asked for its icon.
+    has_asked: Cell<bool>,
+    icon: Answer,
+    /// Where the icon is from that the tab has or waits for.
+    icon_from: RefCell<Option<String>>,
+    picture: Arc<Mutex<Option<Pixmap>>>,
 }
 
 impl State {
@@ -70,6 +122,32 @@ impl State {
     fn changed(&self) {
         self.dirty.set(true);
         wake();
+    }
+    /// Fetches the icon that the page has named, if it is another one.
+    fn fetch_icon(&self, size: u32) {
+        let named = self.icon.take().and_then(|text| serde_json::from_str::<String>(&text).ok());
+        let Some(named) = named else { return };
+        if self.icon_from.borrow().as_ref() == Some(&named) {
+            return;
+        }
+        let url = Url::parse(&named).ok().filter(|url| is_web(url) || url.scheme() == "data");
+        let (Some(url), Some(downloader), Some(waker)) =
+            (url, DOWNLOADER.with_borrow(Clone::clone), waker())
+        else {
+            return;
+        };
+        self.icon_from.replace(Some(named));
+        let place = self.picture.clone();
+        // Without the thread there is no icon.
+        let _ = std::thread::Builder::new().name("Icon".into()).spawn(move || {
+            let picture = downloader
+                .get(url, LARGEST_ICON)
+                .and_then(|bytes| std::panic::catch_unwind(|| picture::from_bytes(&bytes, size)).ok()?);
+            if let Some(picture) = picture {
+                *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+                waker.wake();
+            }
+        });
     }
     fn fail(&self) {
         self.failed.set(true);
@@ -115,8 +193,9 @@ impl Tabs {
             self.load_in(url, self.compat().is_none());
         }
     }
-    /// `covered` is how much of the top of the page the browser needs for itself.
-    pub(crate) fn fit_compat(&self, visible: bool, covered: u32) {
+    /// `covered` is how much of the top of the page the browser needs for itself, and `holes` are
+    /// where it has something over the page.
+    pub(crate) fn fit_compat(&self, visible: bool, covered: u32, holes: &[Bounds]) {
         let size = self.window.inner_size();
         let bounds = (
             self.side_width() as i32,
@@ -131,7 +210,7 @@ impl Tabs {
             && self.window.is_minimized() != Some(true);
         for (index, tab) in self.tabs.borrow().iter().enumerate() {
             if let Some(p) = &tab.compat {
-                p.display(visible && index == self.active.get(), bounds);
+                p.display(visible && index == self.active.get(), bounds, holes);
             }
         }
     }
@@ -166,6 +245,9 @@ impl Tabs {
         if let Some(url) = link {
             self.load(url);
         }
+        #[cfg(not(windows))]
+        blocking::poll();
+        let icon_size = (strip::ICON * self.window.scale_factor()).round() as u32;
         let mut action = None;
         let mut popup = None;
         let mut full = None;
@@ -180,6 +262,12 @@ impl Tabs {
                 && !tab.is_loading
             {
                 p.discard();
+            }
+            state.fetch_icon(icon_size);
+            let picture = state.picture.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(picture) = picture {
+                tab.icon = Some(Arc::new(picture));
+                self.is_changed.set(true);
             }
             if !state.dirty.take() {
                 continue;
@@ -204,7 +292,17 @@ impl Tabs {
             tab.is_loading = state.loading.get();
             state.can_go.set((p.has_history(false), p.has_history(true)));
             if let Some(url) = p.source().filter(is_web) {
+                // Another site must not go by this one's icon.
+                if tab.url.as_ref().is_some_and(|old| old.host_str() != url.host_str()) {
+                    tab.icon = None;
+                    state.icon_from.take();
+                }
                 tab.url = Some(url);
+            }
+            if tab.is_loading {
+                state.has_asked.set(false);
+            } else if !state.has_asked.replace(true) {
+                p.script(FIND_ICON, Some(&state.icon));
             }
             if let Some(title) = p.title() {
                 // Those with messages say so in their title, and have to stay awake for it.

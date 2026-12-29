@@ -1,0 +1,183 @@
+# Builds, tries and packages Carbon Native. It publishes nothing: the packages are attached to the
+# run, and a person puts them in a release. Started by hand, or by a push to the branch
+# package/linux, package/macos, package/windows or package/all.
+name: Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        type: choice
+        options: [all, linux, macos, windows]
+        default: all
+  push:
+    branches: ["package/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: nightly-2026-12-17
+  # These machines have about 8 GB of memory, and the largest crates take 4.
+  CARGO_BUILD_JOBS: 2
+  PYTHONDONTWRITEBYTECODE: 1
+
+jobs:
+  linux:
+    if: contains(fromJSON('["all", "linux", "package/all", "package/linux"]'), inputs.system || github.ref_name)
+    # The oldest system to support, because newer ones run what it builds.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room, and get the tools
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang libclang-dev lld llvm cmake pkg-config m4 nasm \
+            libwebkit2gtk-4.1-dev libfontconfig-dev libfreetype-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libx11-dev libxkbcommon-x11-dev libwayland-dev xvfb xdotool imagemagick
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          df -h /
+      - &restore
+        uses: actions/cache/restore@v4
+        with:
+          path: &cached |
+            ~/.cargo/registry
+            .local/upstream/target
+            .local/about
+          key: package-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: package-${{ runner.os }}-
+      - &source
+        run: python3 -B native/prepare.py
+      - &source-tests
+        run: python3 -B native/test_prepare.py
+      - &about
+        run: test -x .local/about/bin/cargo-about || cargo install cargo-about --version 0.9.3 --locked --features cli --root .local/about
+      - &build
+        run: python3 -B native/prepare.py --build
+      # Kept even if something failed, so that the next run does not have to build all of it again.
+      - &save
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: *cached
+          key: package-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - &package
+        run: |
+          export PATH="$PWD/.local/about/bin:$PATH"
+          python3 -B native/package.py
+      # Before the tests, so that a package that fails them can be looked at.
+      - &upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: carbon-native-${{ runner.os }}
+          path: dist/native/*
+          retention-days: 14
+      - name: Install the package and try it
+        run: |
+          sudo apt-get install -y -q ./dist/native/*.deb
+          xvfb-run -s "-screen 0 1280x800x24" python3 -B native/tests/smoke.py /usr/bin/carbon-native report/smoke
+      - name: Try the archive
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir unpacked && tar -xf dist/native/*.tar.xz -C unpacked
+          unpacked/*/install.sh && test -x ~/.local/bin/carbon-native && unpacked/*/install.sh --remove
+      - name: Test keys, tabs, menus and downloads
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          for name in webkit webkit_tabs webkit_features; do
+            echo "== $name"
+            python3 -B native/tests/$name.py /usr/bin/carbon-native || code=1
+          done
+          exit $code
+      - &report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ runner.os }}
+          path: report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos:
+    if: contains(fromJSON('["all", "macos", "package/all", "package/macos"]'), inputs.system || github.ref_name)
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      # The oldest version of macOS it is for.
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CARGO_BUILD_JOBS: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room, and get Rust
+        run: |
+          sudo rm -rf /Library/Developer/CoreSimulator "$HOME/Library/Android" &
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          df -h /
+      - *restore
+      - *source
+      - *source-tests
+      - *about
+      - *build
+      - *save
+      - *package
+      - *upload
+      - name: Try the app in the image
+        run: |
+          hdiutil attach -quiet -mountpoint "$RUNNER_TEMP/image" dist/native/*.dmg
+          ditto "$RUNNER_TEMP/image/Carbon Native.app" "$RUNNER_TEMP/Carbon Native.app"
+          python3 -B native/tests/smoke.py "$RUNNER_TEMP/Carbon Native.app/Contents/MacOS/carbon-native" report/smoke
+      - name: Keep what is known about crashes
+        if: failure()
+        run: mkdir -p report && cp -R ~/Library/Logs/DiagnosticReports report/crashes || true
+      - *report
+
+  windows:
+    if: contains(fromJSON('["all", "windows", "package/all", "package/windows"]'), inputs.system || github.ref_name)
+    runs-on: windows-2022
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - *restore
+      - run: python -B native/prepare.py
+      - run: python -B native/test_prepare.py
+      - *about
+      - run: python -B native/prepare.py --build
+      - *save
+      - name: Make the installer
+        run: |
+          command -v ISCC || test -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup --no-progress -y
+          export PATH="$PWD/.local/about/bin:/c/Program Files (x86)/Inno Setup 6:$PATH"
+          python -B native/installer.py
+      - *upload
+      # These machines have no graphics card. Mesa draws without one. It is not in the installer.
+      - name: Get Mesa, for drawing without a graphics card
+        env:
+          VERSION: 25.3.1
+          SHA256: f9b13c94fc80e2ceeca8325441d0ea3859af4ad36182993e1fa96fe9740edf80
+        run: |
+          curl -sSfLo "$RUNNER_TEMP/mesa.7z" "https://github.com/pal1000/mesa-dist-win/releases/download/$VERSION/mesa3d-$VERSION-release-msvc.7z"
+          echo "$SHA256 *$RUNNER_TEMP/mesa.7z" | sha256sum --check
+          7z x -y "-o$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa.7z" 'x64/*' > /dev/null
+      - name: Install it and try it
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          dist/native/Installer.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART
+          folder="$(cygpath "$LOCALAPPDATA")/Programs/Carbon Native"
+          ls "$folder"
+          cp "$RUNNER_TEMP"/mesa/x64/{opengl32,libgallium_wgl}.dll "$folder"
+          python -B native/tests/smoke.py "$folder/carbon-native.exe" report/smoke
+      - *report

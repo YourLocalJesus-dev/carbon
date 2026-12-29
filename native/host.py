@@ -8,10 +8,36 @@ def integrate(path, source, replace):
         source = replace(source, old, new)
 
     if path == "src/ad_block/mod.rs":
+        change("#[derive(Default)]\npub struct AdBlocker {", """/// For the system's web view, which has no filters of this kind.
+pub const YOUTUBE: &str = include_str!("youtube.js");
+
+#[derive(Default)]
+pub struct AdBlocker {""")
         change("    loaded: Mutex<Loaded>,", """    loaded: Mutex<Loaded>,
     pending_lists: Mutex<Option<lists::Folders>>,""")
     if path == "src/ad_block/lists.rs":
-        change("/// Reads the lists on another thread.", """/// WebView2 does not use Servo filters. Start the existing worker before
+        change("    fn read(&self) -> Option<Filters> {", """    /// The lists as they are, for the system's web view.
+    pub fn texts(&self) -> Vec<String> {
+        LISTS.iter().filter_map(|(name, _)| self.newest(name)).collect()
+    }
+
+    /// Changes with the lists. Reads only how they begin.
+    pub fn stamp(&self) -> String {
+        let head = |path: PathBuf| {
+            let mut head = Vec::new();
+            io::Read::read_to_end(&mut io::Read::take(fs::File::open(path).ok()?, 1024), &mut head).ok()?;
+            Some(version(&String::from_utf8_lossy(&head)))
+        };
+        let newest = |(name, _): &(&str, &str)| {
+            let folders = [&self.program, &self.data].into_iter().flatten();
+            let version = folders.filter_map(|folder| head(folder.join(name))).max();
+            version.unwrap_or_default().to_string()
+        };
+        LISTS.iter().map(newest).collect::<Vec<_>>().join("-")
+    }
+
+    fn read(&self) -> Option<Filters> {""")
+        change("/// Reads the lists on another thread.", """/// The system's web view does not use Servo filters. Start the existing worker before
 /// constructing the first Servo view, preserving its first-request barrier.
 pub fn defer(blocker: &Arc<AdBlocker>, folders: &Folders) {
     *super::lock(&blocker.pending_lists) = Some(folders.clone());
@@ -30,6 +56,125 @@ pub fn activate(blocker: &Arc<AdBlocker>) {
                         blocker.set_filters(folders.read());
                     }
                     Ok(true) => {}''')
+    if path == "src/downloads.rs":
+        change("impl DownloadHandler for Downloads {", """/// A file that the system's web view writes by itself.
+pub struct WebFile {
+    saving: Saving,
+    is_told: bool,
+}
+
+impl Downloads {
+    /// Lists a file and keeps its place. None if there can be none.
+    pub fn begin_web(
+        &self,
+        url: &url::Url,
+        name: &str,
+        mime_type: Option<String>,
+        length: Option<u64>,
+    ) -> Option<WebFile> {
+        let download = Download {
+            url: url.clone().into(),
+            webview: None,
+            is_in_frame: false,
+            name: Some(name.to_owned()).filter(|name| !name.is_empty()),
+            disposition: None,
+            mime_type,
+            length,
+        };
+        // The clicks in such a page are not known here.
+        let is_recent = |item: &Item| item.started.elapsed().is_ok_and(|age| age < INPUT_LIMIT);
+        let recent = self.items().iter().filter(|item| is_recent(item)).count();
+        if recent >= MOST_AT_ONCE as usize {
+            if recent == MOST_AT_ONCE as usize {
+                self.failed(&download, Wish::default(), Problem::Unasked);
+            }
+            return None;
+        }
+        let folder = self.folder();
+        let name = file_name(&download);
+        let opened = std::fs::create_dir_all(&folder).and_then(|()| create(&folder, &name, false));
+        let (path, _) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                self.failed(&download, Wish::default(), describe(&error));
+                return None;
+            }
+        };
+        let id = self.add(&download, None, path.clone(), State::Running);
+        let saving = Saving {
+            downloads: self.clone(),
+            id,
+            path,
+            replaces: false,
+            file: None,
+            received: 0,
+            told_at: Instant::now(),
+            address: url.to_string(),
+        };
+        Some(WebFile { saving, is_told: false })
+    }
+}
+
+impl WebFile {
+    /// Where to write until the file is whole.
+    pub fn place(&self) -> PathBuf {
+        unfinished(&self.saving.path)
+    }
+
+    pub fn is_from(&self, address: &str) -> bool {
+        self.saving.address == address
+    }
+
+    /// Returns whether the user still wants it.
+    pub fn received(&mut self, received: u64) -> bool {
+        self.saving.received = received;
+        if !self.is_told || self.saving.told_at.elapsed() >= PROGRESS {
+            self.is_told = true;
+            self.saving.told_at = Instant::now();
+            self.saving.downloads.change(self.saving.id, |item| item.received = received);
+        }
+        self.saving.is_wanted()
+    }
+
+    /// Looks at how far the file is, for a web view that does not say.
+    pub fn watch(&self) {
+        let (downloads, id, place) = (self.saving.downloads.clone(), self.saving.id, self.place());
+        let _ = std::thread::Builder::new().name("Download".into()).spawn(move || {
+            while downloads.is_running(id) {
+                std::thread::sleep(Duration::from_millis(500));
+                if let Ok(file) = place.metadata() {
+                    downloads.change(id, |item| item.received = file.len());
+                }
+            }
+        });
+    }
+
+    pub fn finish(mut self, result: Result<(), String>) {
+        if let Ok(file) = self.place().metadata() {
+            self.saving.received = file.len();
+        }
+        Box::new(self.saving).finish(result);
+    }
+}
+
+impl DownloadHandler for Downloads {""")
+    if path == "src/picture.rs":
+        change("fn from_bytes(bytes: &[u8], size: u32)", "pub fn from_bytes(bytes: &[u8], size: u32)")
+    if path in ("src/menu.rs", "src/suggestions.rs", "src/download_list.rs"):
+        change("    pub fn contains(&self, point: DevicePoint) -> bool {", """    /// On the window, in pixels of the screen.
+    pub fn area(&self) -> Rect {
+        self.place
+    }
+
+    pub fn contains(&self, point: DevicePoint) -> bool {""")
+    if path == "src/browser/ad_blocking.rs":
+        # The system's web view does not say what it has blocked.
+        change("""            let (status, change) = if shield.is_on {
+                let status = match shield.blocked {""", """            let is_web = self.tabs.compat().is_some();
+            let (status, change) = if shield.is_on {
+                let status = match shield.blocked {
+                    _ if is_web && cfg!(windows) => "Ads are only blocked in Servo tabs".to_owned(),
+                    _ if is_web => "Ads and trackers are blocked on this page".to_owned(),""")
     if path == "src/tabs.rs":
         entry = '    fn prepare(&self, builder: WebViewBuilder) -> WebViewBuilder {'
         change(entry, entry + '\n        sanderling::ad_block::lists::activate(&self.ad_blocker);')
@@ -112,6 +257,14 @@ pub(crate) mod shortcuts {{
 }}
 pub(crate) mod compat {{
 {read("webtabs.rs")}
+#[cfg(not(windows))]
+mod content_rules {{
+{read("content_rules.rs")}
+}}
+#[cfg(not(windows))]
+mod blocking {{
+{read("blocking.rs")}
+}}
 #[cfg(windows)]
 mod page {{
 {read("webview.rs")}
@@ -167,6 +320,15 @@ mod page {{
     } else {
         lists::load(&ad_blocker, &list_folders);
     }''')
+        change('    let has_extensions = !extensions.ids().is_empty();\n    let content', '''    crate::tabs::compat::connect(
+        &ad_blocker,
+        &list_folders,
+        downloads.as_ref(),
+        servo.network_manager().downloader(),
+    );
+
+    let has_extensions = !extensions.ids().is_empty();
+    let content''')
         # Windows can expose the default white client area while Servo starts.
         change('.with_visible(!options.is_hidden() && !options.left_monitor)',
                '.with_visible(!cfg!(windows) && !options.is_hidden() && !options.left_monitor)')
@@ -282,6 +444,12 @@ mod page {{
                         number => number - 1,
                     }),
                     PageCommand::CloseWindow => self.is_closing = true,
+                    PageCommand::Dismiss => {
+                        self.close_popup();
+                        if self.is_address_focused {
+                            self.focus_address(false);
+                        }
+                    }
                 },
             }
         }''')
@@ -291,14 +459,23 @@ mod page {{
     }
 
     /// Puts the page of the system's web view where it belongs. It lies above all that the browser
-    /// draws, so it makes way for lists and windows.
+    /// draws. With X11 it leaves room for menus and lists, and elsewhere it makes way for them.
     fn fit_web(&mut self) {
-        let is_covered = !self.menus.is_empty() || self.suggestions.is_some()
-            || self.popup.is_some() || self.import.is_some() || self.download_list.is_some()
+        let areas = (self.menus.iter().map(|menu| menu.area()))
+            .chain(self.suggestions.iter().map(|list| list.area()))
+            .chain(self.download_list.iter().map(|list| list.area()));
+        let holes: Vec<_> = areas
+            .map(|area| {
+                let (left, top) = (area.x0.floor() as i32, area.y0.floor() as i32);
+                (left, top, area.x1.ceil() as i32, area.y1.ceil() as i32)
+            })
+            .collect();
+        let is_covered = (cfg!(not(target_os = "linux")) && !holes.is_empty())
+            || self.popup.is_some() || self.import.is_some()
             || self.editor.is_some() || self.printing.is_some()
             || overlay(&mut self.overlays, &self.tabs).is_some();
         let bar = self.find_bar.as_ref().map_or(0.0, |bar| bar.area().height());
-        self.tabs.fit_compat(!is_covered, bar.ceil() as u32);
+        self.tabs.fit_compat(!is_covered, bar.ceil() as u32, &holes);
     }''')
         # Before the next picture, which never comes for a window that was minimized.
         change('''            printing.window.arrange(room);

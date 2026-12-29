@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -16,14 +17,14 @@ DIST = prepare.ROOT / "dist/native"
 LOCAL = prepare.ROOT / ".local"
 
 
-def notices():
+def notices(target="x86_64-pc-windows-msvc"):
     os.environ.update(prepare.build_environment(False))
     packaging = runpy.run_path(str(BASE / "packaging/package.py"))
     report = LOCAL / "cargo-licenses.txt"
-    subprocess.run(["cargo", "about", "generate", "--fail", "-o", str(report),
+    subprocess.run(["cargo", "about", "generate", "--fail", "--target", target, "-o", str(report),
                     "-c", "packaging/about.toml", "packaging/about.hbs"], cwd=BASE, check=True)
     licenses = report.read_text("utf8")
-    native = packaging["native_licenses"]()
+    native = packaging["native_licenses"](target)
     dest = RELEASE / "notices"
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "THIRD-PARTY-LICENSES.txt").write_text(licenses + "\n" + native, encoding="utf8")
@@ -45,7 +46,9 @@ def main():
     if not compiler:
         raise SystemExit("Install Inno Setup 6 and put ISCC.exe on PATH.")
     DIST.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(compiler), str(prepare.HERE / "installer.iss")], check=True)
+    numbers = ".".join(re.findall(r"\d+", prepare.VERSION))
+    subprocess.run([str(compiler), f"/DVersion={prepare.VERSION}", f"/DNumbers={numbers}",
+                    str(prepare.HERE / "installer.iss")], check=True)
     setup = DIST / "Installer.exe"
     checksum = hashlib.sha256(setup.read_bytes()).hexdigest()
     (DIST / "Installer.exe.sha256").write_text(f"{checksum}  Installer.exe\n", encoding="ascii")

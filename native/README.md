@@ -26,13 +26,16 @@ WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carb
 
 ## Linux and macOS
 
-Websites open in WebKitGTK 4.1 on Linux and WKWebView on macOS, through [wry](https://github.com/tauri-apps/wry). Ctrl+Shift+E switches a tab to Servo and back. The browser's shortcuts, find on page, zoom, printing, private windows and crash recovery work as they do for WebView2. Filter lists and extensions only reach Servo tabs.
+Websites open in WebKitGTK 4.1 on Linux and WKWebView on macOS, through [wry](https://github.com/tauri-apps/wry). Ctrl+Shift+E switches a tab to Servo and back. The browser's shortcuts, find on page, zoom, printing, private windows and crash recovery work as they do for WebView2. Extensions only reach Servo tabs.
 
 - WebKitGTK can only be placed inside another toolkit's window on X11. On Wayland, Carbon therefore runs through XWayland. Set `CARBON_WAYLAND=1` to stay on Wayland with Servo for every page. Without an X server Carbon does the same by itself.
 - Hidden tabs close their web view after the sleep time and come back with their history and scroll position. Tabs with edited fields, playing media, session storage or a changing title stay awake.
 - Cookies and site storage are in `~/.local/share/carbon-native/WebKit` on Linux and in the system's default store on macOS. Private windows keep nothing.
-- Downloads from these tabs go to the Downloads folder and are not in Carbon's list yet.
-- The macOS code is type-checked against Apple's interfaces but has not been run on a Mac.
+- Ads and trackers are blocked with the same lists as in Servo tabs. `content_rules.rs` translates them to WebKit's own rules, which WebKit compiles once for each version of the lists. That takes about 20 seconds of one core on the very first start, and pages opened until then show ads. YouTube also gets Carbon's script that skips ads. The shield turns blocking off for a site. It does not count what was blocked in these tabs.
+- WebKit's rules know less than the lists: rules that replace scripts or change addresses are left out, and an exception only works for rules of the same kind.
+- Downloads are in Carbon's list. On macOS, a download that is cancelled there goes on until WebKit is done with it.
+- On Linux, menus and lists open over the page. On macOS and Windows the page is hidden while one is open.
+- Video in WebKitGTK needs GStreamer's plugins: `gst-plugins-good gst-plugins-bad gst-libav` on Arch, `gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav` on Debian and Ubuntu. Without them YouTube says that the browser can't play the video.
 
 ## Build on Linux
 
@@ -45,7 +48,9 @@ python3 -B native/tests/webkit.py .local/upstream/target/release/carbon-native
 .local/upstream/target/release/carbon-native
 ```
 
-The last test needs Xwayland and xdotool. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown.
+The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown. `webkit_tabs.py` checks resting and private tabs, and `webkit_features.py` ad blocking, downloads, icons and menus. With Xwayland their windows are on your desktop, so leave the mouse and keyboard alone meanwhile.
+
+`native/tests/smoke.py` tries a finished build on any of the three systems in about a minute.
 
 ## Build on Windows
 
@@ -82,6 +87,12 @@ The test installs a temporary copy and verifies the files, launch, YouTube home 
 The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
 
 To check HTTP routing and private window isolation locally, run `node native/tests/private.mjs .local/upstream/target/release/carbon-native.exe`. The test opens four windows in sequence against a loopback server. It checks that regular cookies and local storage persist and that private sessions cannot read them or each other's data.
+
+### Packages for every system
+
+`python3 -B native/package.py` makes the `.deb` and the archive on Linux, or the disk image on a Mac, in `dist/native`. Build the Linux packages on Ubuntu 22.04, because a program needs at least the glibc that it was linked with.
+
+The workflow `.github/workflows/package.yml` does this for all three systems, installs the results and runs the tests. Start it from the Actions page, or push to `package/all`, `package/linux`, `package/macos` or `package/windows`. It attaches the packages to the run and publishes nothing. In a private repository a full run uses many of the month's free minutes, because minutes on a Mac count ten times and on Windows twice. The version is `VERSION` in `prepare.py`.
 
 ### Windows release measurements
 
