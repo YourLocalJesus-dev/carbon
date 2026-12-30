@@ -827,6 +827,203 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbon"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "bytes",
+ "carbon-media",
+ "carbon-passkeys",
+ "carbon-sandbox",
+ "carbon-updater",
+ "content-security-policy",
+ "cookie 0.18.4",
+ "euclid",
+ "flate2",
+ "gdkx11",
+ "getrandom 0.3.4",
+ "gleam",
+ "glow",
+ "gtk",
+ "harfrust",
+ "http",
+ "icu_normalizer",
+ "image",
+ "ipc-channel",
+ "libc",
+ "log",
+ "memchr",
+ "memmap2",
+ "mime_guess",
+ "mozjs",
+ "objc2 0.5.3",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.2.2",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.2.2",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
+ "percent-encoding",
+ "pollster 1.0.3",
+ "postcard",
+ "regex",
+ "rfd",
+ "rusqlite",
+ "rustc-hash 2.1.5",
+ "rustls",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "servo",
+ "servo-allocator",
+ "servo-net",
+ "servo-net-traits",
+ "servo-pixels",
+ "servo-script-bindings",
+ "sha2 0.10.9",
+ "stylo_static_prefs",
+ "surfman",
+ "sys-locale",
+ "tokio",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "url",
+ "vello_cpu",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
+ "windows-sys 0.61.2",
+ "winit",
+ "winresource",
+ "wry",
+ "x11-dl",
+ "yeslogic-fontconfig-sys",
+]
+
+[[package]]
+name = "carbon-media"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "libloading",
+ "log",
+ "objc2-audio-toolbox",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-video-toolbox",
+ "serde",
+ "servo-base",
+ "servo-config",
+ "servo-malloc-size-of",
+ "servo-media",
+ "servo-media-audio",
+ "servo-media-dummy",
+ "servo-media-player",
+ "servo-media-streams",
+ "servo-media-traits",
+ "servo-media-webrtc",
+ "symphonia",
+ "windows",
+]
+
+[[package]]
+name = "carbon-passkeys"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "carbon-picture"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "cgl",
+ "glow",
+ "khronos-egl",
+ "libc",
+ "log",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
+ "parking_lot",
+ "pollster 0.4.0",
+ "wgpu",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "carbon-release"
+version = "0.1.0"
+dependencies = [
+ "carbon-updater",
+ "minisign",
+ "semver 1.0.28",
+ "serde_json",
+ "tar",
+ "windows",
+ "zstd",
+]
+
+[[package]]
+name = "carbon-sandbox"
+version = "0.1.0"
+dependencies = [
+ "dwrote",
+ "ipc-channel",
+ "windows-link 0.2.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "carbon-shader"
+version = "0.1.0"
+dependencies = [
+ "naga",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
+name = "carbon-updater"
+version = "0.1.0"
+dependencies = [
+ "minisign-verify",
+ "ruzstd",
+ "semver 1.0.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "windows",
+ "winresource",
+]
+
+[[package]]
+name = "carbon-webgl"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "bytemuck",
+ "carbon-picture",
+ "carbon-shader",
+ "glow",
+ "half",
+ "log",
+ "naga",
+ "pollster 0.4.0",
+ "rustc-hash 2.1.5",
+ "wgpu",
+]
+
+[[package]]
 name = "castaway"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7191,203 +7388,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "carbon"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "aws-lc-rs",
- "base64 0.22.1",
- "block2 0.6.2",
- "bytes",
- "content-security-policy",
- "cookie 0.18.4",
- "euclid",
- "flate2",
- "gdkx11",
- "getrandom 0.3.4",
- "gleam",
- "glow",
- "gtk",
- "harfrust",
- "http",
- "icu_normalizer",
- "image",
- "ipc-channel",
- "libc",
- "log",
- "memchr",
- "memmap2",
- "mime_guess",
- "mozjs",
- "objc2 0.5.3",
- "objc2 0.6.5",
- "objc2-app-kit 0.2.2",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.2.2",
- "objc2-foundation 0.3.2",
- "objc2-web-kit",
- "percent-encoding",
- "pollster 1.0.3",
- "postcard",
- "regex",
- "rfd",
- "rusqlite",
- "rustc-hash 2.1.5",
- "rustls",
- "carbon-media",
- "carbon-passkeys",
- "carbon-sandbox",
- "carbon-updater",
- "security-framework",
- "serde",
- "serde_json",
- "servo",
- "servo-allocator",
- "servo-net",
- "servo-net-traits",
- "servo-pixels",
- "servo-script-bindings",
- "sha2 0.10.9",
- "stylo_static_prefs",
- "surfman",
- "sys-locale",
- "tokio",
- "unicode-bidi",
- "unicode-segmentation",
- "url",
- "vello_cpu",
- "webkit2gtk",
- "webview2-com",
- "windows",
- "windows-sys 0.61.2",
- "winit",
- "winresource",
- "wry",
- "x11-dl",
- "yeslogic-fontconfig-sys",
-]
-
-[[package]]
-name = "carbon-media"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "libloading",
- "log",
- "objc2-audio-toolbox",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-video-toolbox",
- "serde",
- "servo-base",
- "servo-config",
- "servo-malloc-size-of",
- "servo-media",
- "servo-media-audio",
- "servo-media-dummy",
- "servo-media-player",
- "servo-media-streams",
- "servo-media-traits",
- "servo-media-webrtc",
- "symphonia",
- "windows",
-]
-
-[[package]]
-name = "carbon-passkeys"
-version = "0.1.0"
-dependencies = [
- "serde",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "carbon-picture"
-version = "0.1.0"
-dependencies = [
- "ash",
- "cgl",
- "glow",
- "khronos-egl",
- "libc",
- "log",
- "objc2-core-foundation",
- "objc2-io-surface",
- "objc2-metal 0.3.2",
- "parking_lot",
- "pollster 0.4.0",
- "wgpu",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "carbon-release"
-version = "0.1.0"
-dependencies = [
- "minisign",
- "carbon-updater",
- "semver 1.0.28",
- "serde_json",
- "tar",
- "windows",
- "zstd",
-]
-
-[[package]]
-name = "carbon-sandbox"
-version = "0.1.0"
-dependencies = [
- "dwrote",
- "ipc-channel",
- "windows-link 0.2.1",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "carbon-shader"
-version = "0.1.0"
-dependencies = [
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
-name = "carbon-updater"
-version = "0.1.0"
-dependencies = [
- "minisign-verify",
- "ruzstd",
- "semver 1.0.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "windows",
- "winresource",
-]
-
-[[package]]
-name = "carbon-webgl"
-version = "0.1.0"
-dependencies = [
- "ash",
- "bytemuck",
- "glow",
- "half",
- "log",
- "naga",
- "pollster 0.4.0",
- "rustc-hash 2.1.5",
- "carbon-picture",
- "carbon-shader",
- "wgpu",
-]
-
-[[package]]
 name = "schannel"
 version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7725,6 +7725,8 @@ dependencies = [
  "accesskit",
  "arboard",
  "bitflags 2.13.2",
+ "carbon-media",
+ "carbon-passkeys",
  "cookie 0.18.4",
  "crossbeam-channel",
  "dpi",
@@ -7740,8 +7742,6 @@ dependencies = [
  "ohos-pasteboard",
  "parking_lot",
  "rustc-hash 2.1.5",
- "carbon-media",
- "carbon-passkeys",
  "serde",
  "servo-background-hang-monitor",
  "servo-base",
@@ -7924,6 +7924,8 @@ dependencies = [
  "accesskit",
  "backtrace",
  "base64 0.23.1",
+ "carbon-media",
+ "carbon-sandbox",
  "content-security-policy",
  "crossbeam-channel",
  "euclid",
@@ -7936,8 +7938,6 @@ dependencies = [
  "parking_lot",
  "rand 0.10.5",
  "rustc-hash 2.1.5",
- "carbon-media",
- "carbon-sandbox",
  "serde",
  "servo-background-hang-monitor",
  "servo-background-hang-monitor-api",
@@ -8036,6 +8036,7 @@ dependencies = [
  "accesskit",
  "bitflags 2.13.2",
  "bytes",
+ "carbon-passkeys",
  "content-security-policy",
  "cookie 0.18.4",
  "crossbeam-channel",
@@ -8047,7 +8048,6 @@ dependencies = [
  "log",
  "malloc_size_of_derive",
  "rustc-hash 2.1.5",
- "carbon-passkeys",
  "serde",
  "servo-base",
  "servo-geometry",
@@ -8648,6 +8648,7 @@ name = "servo-paint"
 version = "0.9.0"
 dependencies = [
  "bitflags 2.13.2",
+ "carbon-picture",
  "crossbeam-channel",
  "dpi",
  "euclid",
@@ -8656,7 +8657,6 @@ dependencies = [
  "log",
  "rayon",
  "rustc-hash 2.1.5",
- "carbon-picture",
  "servo-allocator",
  "servo-base",
  "servo-canvas-traits",
@@ -8777,6 +8777,8 @@ dependencies = [
  "bitflags 2.13.2",
  "buf-read-ext",
  "bytes",
+ "carbon-media",
+ "carbon-passkeys",
  "chardetng",
  "content-security-policy",
  "cookie 0.18.4",
@@ -8818,8 +8820,6 @@ dependencies = [
  "regex",
  "resvg",
  "rustc-hash 2.1.5",
- "carbon-media",
- "carbon-passkeys",
  "selectors 0.43.0",
  "serde",
  "serde_json",
@@ -9106,6 +9106,8 @@ name = "servo-webgl"
 version = "0.9.0"
 dependencies = [
  "byteorder",
+ "carbon-picture",
+ "carbon-webgl",
  "euclid",
  "glow",
  "half",
@@ -9113,8 +9115,6 @@ dependencies = [
  "log",
  "parking_lot",
  "rustc-hash 2.1.5",
- "carbon-picture",
- "carbon-webgl",
  "servo-allocator",
  "servo-base",
  "servo-canvas-traits",
