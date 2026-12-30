@@ -1,12 +1,17 @@
 """Run after python native/prepare.py. No compiler or network access required."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import prepare
 
 
 def read(name):
+    if name == "src/tabs.rs":
+        return "\n".join((prepare.SOURCE / path).read_text("utf8") for path in
+                         ("src/tabs.rs", "src/tabs/compat.rs", "src/tabs/compat/webview.rs",
+                          "src/tabs/compat/webkit.rs", "src/tabs/compat/blocking.rs"))
     return (prepare.SOURCE / name).read_text("utf8")
 
 
@@ -55,12 +60,17 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn("self.rest_compat(now, sleep_after)", tabs)
         self.assertEqual(browser.count("self.fit_web();"), 2)
 
-    def test_lockfile_merge(self):
-        original = prepare.git("show", prepare.REV + ":Cargo.lock").decode()
-        self.assertEqual(prepare.merge_lock(original, ""), original)
+    def test_prepare_uses_only_local_sources(self):
+        with patch("sys.argv", ["prepare.py"]), patch("subprocess.Popen") as process:
+            prepare.main()
+            process.assert_not_called()
 
-    def test_revision(self):
-        self.assertEqual(prepare.git("rev-parse", "HEAD").decode().strip(), prepare.REV)
+    def test_local_sources(self):
+        self.assertEqual(prepare.SOURCE, prepare.HERE / "browser")
+        self.assertIn('name = "carbon"', read("Cargo.lock"))
+        self.assertIn(prepare.REV, (prepare.ROOT / "docs/notices/SOURCE.txt").read_text("utf8"))
+        self.assertFalse(any(line.strip() and not line.startswith("#")
+                             for line in read("packaging/update-keys.txt").splitlines()))
 
     def test_identity(self):
         self.assertIn('default-run = "carbon-native"', read("Cargo.toml"))
@@ -68,11 +78,11 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn('CarbonNative/', read("src/identity.rs"))
         self.assertIn('folder.join("carbon-native")', read("src/browser.rs"))
         self.assertIn('fonts.line("Carbon"', read("src/start_page/mod.rs"))
-        self.assertEqual((prepare.SOURCE / "packaging/carbon.ico").read_bytes(), prepare.icon())
+        self.assertTrue(prepare.icon().startswith(b"\x00\x00\x01\x00"))
 
     def test_external_destinations(self):
         self.assertNotIn('Updates::start(', read("src/browser.rs"))
-        self.assertNotIn('sanderlingbrowser.com', read("src/browser/reporting.rs"))
+        self.assertIn('const ADDRESS: &str = "";', read("src/browser/reporting.rs"))
         self.assertIn('Choose the recipient', read("src/browser/reporting.rs"))
 
     def test_svg_attribute_case(self):
@@ -104,6 +114,8 @@ class PreparedBrowser(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
             prepare.stage(output)
+            self.assertEqual((output / "notices/SOURCE.txt").read_bytes(),
+                             (prepare.ROOT / "docs/notices/SOURCE.txt").read_bytes())
             for name in ["LICENSE", "engine/LICENSE", "js/LICENSE", "lists/README.txt"]:
                 self.assertEqual((output / "notices" / name).read_bytes(),
                                  (prepare.SOURCE / name).read_bytes())

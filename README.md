@@ -2,6 +2,8 @@
 
 Carbon Native is the only supported build in this repository. It is a browser with a Rust interface that shows websites in the system's own web view: Microsoft Edge WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. Servo is the alternative renderer. The [releases](https://github.com/YourLocalJesus-dev/carbon/releases) have packages for Windows x64, Linux x64 and Macs with Apple silicon.
 
+The [Rust workspace](native/browser/) is included in this repository. Building Carbon does not clone another browser. See the [source and license notices](docs/notices/SOURCE.txt) for its origins.
+
 ## Install
 
 | System | File | How |

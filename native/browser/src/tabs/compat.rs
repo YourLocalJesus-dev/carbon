@@ -1,0 +1,402 @@
+// Tabs whose websites open in the system's own web view: WebView2 on Windows, WebKitGTK on Linux
+// and WKWebView on macOS. `Page` is what differs. All of it runs on the thread with the windows.
+use super::shortcuts::BrowserCommand;
+use super::{Seen, Tabs};
+use crate::{picture, strip};
+use carbon::ad_block::{AdBlocker, lists::Folders};
+use carbon::downloads::Downloads;
+pub(crate) use page::Page;
+#[cfg(target_os = "linux")]
+pub(crate) use page::{arm, event_loop, pump};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+use url::Url;
+use vello_cpu::Pixmap;
+
+/// A site's icon is not to be larger, in bytes.
+const LARGEST_ICON: usize = 1 << 20;
+/// Names the best picture that the page has for itself. Drawings are left out, which nothing here can
+/// read.
+const FIND_ICON: &str = r#"(() => {
+    const links = [...document.querySelectorAll('link[rel~="icon" i], link[rel~="apple-touch-icon" i]')];
+    const isPicture = ({ href, type }) => href && !/svg/i.test(type) && !/\.svg([?#]|$)/i.test(href) && !/^data:image\/svg/i.test(href);
+    const size = ({ rel, sizes }) => parseInt(sizes?.value) || (/apple/i.test(rel) ? 180 : 16);
+    // The smallest that is sharp enough.
+    const order = (link) => size(link) >= 32 ? size(link) : 1000 - size(link);
+    const best = links.filter(isPicture).sort((a, b) => order(a) - order(b))[0];
+    return best?.href ?? new URL('/favicon.ico', location.href).href;
+})()"#;
+
+thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    static WAKER: RefCell<Option<Box<dyn servo::EventLoopWaker>>> = const { RefCell::new(None) };
+    static DOWNLOADS: RefCell<Option<Downloads>> = const { RefCell::new(None) };
+    static DOWNLOADER: RefCell<Option<servo::Downloader>> = const { RefCell::new(None) };
+}
+
+/// Gives the web views what the engine's own pages use too.
+pub(crate) fn connect(
+    blocker: &Arc<AdBlocker>,
+    folders: &Folders,
+    downloads: Option<&Downloads>,
+    downloader: servo::Downloader,
+) {
+    #[cfg(not(windows))]
+    blocking::set_up(blocker.clone(), folders.clone());
+    // WebView2 has no filters for these lists.
+    #[cfg(windows)]
+    let _ = (blocker, folders);
+    DOWNLOADS.set(downloads.cloned());
+    DOWNLOADER.set(Some(downloader));
+}
+
+/// What the shield says about a website while blocking is on.
+pub(crate) fn blocking_status() -> &'static str {
+    #[cfg(windows)]
+    return "Ads are only blocked in Servo tabs";
+    #[cfg(not(windows))]
+    blocking::status()
+}
+
+#[cfg(not(windows))]
+fn downloads() -> Option<Downloads> {
+    DOWNLOADS.with_borrow(Clone::clone)
+}
+
+/// For other threads.
+fn waker() -> Option<Box<dyn servo::EventLoopWaker>> {
+    WAKER.with_borrow(|waker| waker.as_ref().map(|waker| waker.clone_box()))
+}
+
+pub(super) fn matches(url: &Url) -> bool {
+    ENABLED.with(Cell::get) && is_web(url)
+}
+
+/// A script that says where the page is scrolled to, or null if closing its web view would lose
+/// something. What a site stores for one tab ends with the web view.
+fn may_close() -> String {
+    format!(
+        "(() => {{ try {{ if (sessionStorage.length) return null; }} catch {{}} return {}; }})()",
+        super::MAY_SLEEP
+    )
+}
+
+fn is_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+/// In pixels of the screen: left, top, right and bottom.
+pub(crate) type Bounds = (i32, i32, i32, i32);
+
+/// What a script has said, as JSON. It can come from another thread.
+#[derive(Clone, Default)]
+struct Answer(Arc<Mutex<Option<String>>>);
+
+impl Answer {
+    fn set(&self, text: String) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+    }
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// What a page has reported and the window has not taken in yet, on every system.
+#[derive(Default)]
+struct State {
+    dirty: Cell<bool>,
+    failed: Cell<bool>,
+    renderer_lost: Cell<bool>,
+    browser_lost: Cell<bool>,
+    retried: Cell<bool>,
+    loading: Cell<bool>,
+    /// Whether there is something to show.
+    started: Cell<bool>,
+    full: Cell<Option<bool>>,
+    action: Cell<Option<BrowserCommand>>,
+    popup: RefCell<Option<Url>>,
+    /// Asking the web view each time costs a call for every movement of the mouse.
+    can_go: Cell<(bool, bool)>,
+    found: Answer,
+    may_rest: Answer,
+    resting: Cell<bool>,
+    tried_to_rest: Cell<Option<Instant>>,
+    /// Whether the page that shows has been asked for its icon.
+    has_asked: Cell<bool>,
+    icon: Answer,
+    /// Where the icon is from that the tab has or waits for.
+    icon_from: RefCell<Option<String>>,
+    picture: Arc<Mutex<Option<Pixmap>>>,
+}
+
+impl State {
+    /// Wakes the event loop, which then draws once. Asking for a redraw here would draw the old
+    /// state first, and never come while the window is minimized.
+    fn changed(&self) {
+        self.dirty.set(true);
+        wake();
+    }
+    /// Fetches the icon that the page has named, if it is another one.
+    fn fetch_icon(&self, size: u32) {
+        let named = self.icon.take().and_then(|text| serde_json::from_str::<String>(&text).ok());
+        let Some(named) = named else { return };
+        if self.icon_from.borrow().as_ref() == Some(&named) {
+            return;
+        }
+        let url = Url::parse(&named).ok().filter(|url| is_web(url) || url.scheme() == "data");
+        let (Some(url), Some(downloader), Some(waker)) =
+            (url, DOWNLOADER.with_borrow(Clone::clone), waker())
+        else {
+            return;
+        };
+        self.icon_from.replace(Some(named));
+        let place = self.picture.clone();
+        // Without the thread there is no icon.
+        let _ = std::thread::Builder::new().name("Icon".into()).spawn(move || {
+            let picture = downloader
+                .get(url, LARGEST_ICON)
+                .and_then(|bytes| std::panic::catch_unwind(|| picture::from_bytes(&bytes, size)).ok()?);
+            if let Some(picture) = picture {
+                *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+                waker.wake();
+            }
+        });
+    }
+    fn fail(&self) {
+        self.failed.set(true);
+        self.changed();
+    }
+}
+
+fn wake() {
+    WAKER.with_borrow(|waker| {
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    });
+}
+
+impl Page {
+    pub(crate) fn can_go(&self, forward: bool) -> bool {
+        let (back, ahead) = self.state.can_go.get();
+        if forward { ahead } else { back }
+    }
+    /// Which of the found places shows, from 1, and how many there are.
+    pub(crate) fn take_found(&self) -> Option<(usize, usize)> {
+        serde_json::from_str(&self.state.found.take()?).ok()
+    }
+    pub(crate) fn find(&self, script: &str) {
+        self.script(script, Some(&self.state.found));
+    }
+    pub(crate) fn stop_finding(&self, script: &str) {
+        self.script(script, None);
+    }
+}
+
+impl Tabs {
+    pub(crate) fn enable_webview(enabled: bool, waker: Box<dyn servo::EventLoopWaker>) {
+        ENABLED.with(|v| v.set(enabled));
+        WAKER.set(Some(waker));
+    }
+    pub(crate) fn compat(&self) -> Option<Rc<Page>> {
+        self.tabs.borrow().get(self.active.get())?.compat.clone()
+    }
+    pub(crate) fn switch_engine(&self) {
+        if let Some(url) = self.url().filter(is_web) {
+            self.load_in(url, self.compat().is_none());
+        }
+    }
+    /// `covered` is how much of the top of the page the browser needs for itself, and `holes` are
+    /// where it has something over the page.
+    pub(crate) fn fit_compat(&self, visible: bool, covered: u32, holes: &[Bounds]) {
+        let size = self.window.inner_size();
+        let bounds = (
+            self.side_width() as i32,
+            (self.strip_height() + covered) as i32,
+            size.width as i32,
+            size.height as i32,
+        );
+        // Windows gives a minimized window no size. Its page must not go on drawing.
+        let visible = visible
+            && bounds.2 > bounds.0
+            && bounds.3 > bounds.1
+            && self.window.is_minimized() != Some(true);
+        for (index, tab) in self.tabs.borrow().iter().enumerate() {
+            if let Some(p) = &tab.compat {
+                p.display(visible && index == self.active.get(), bounds, holes);
+            }
+        }
+    }
+    /// Lets pages rest that nobody has looked at for a while. Returns when to come again.
+    pub(super) fn rest_compat(&self, now: Instant, sleep_after: Duration) -> Option<Instant> {
+        let mut next: Option<Instant> = None;
+        for tab in self.tabs.borrow().iter() {
+            let (Some(left_at), Some(p)) = (tab.left_at, &tab.compat) else {
+                continue;
+            };
+            if p.state.resting.get() || !tab.has_page || tab.is_loading || tab.is_lively {
+                continue;
+            }
+            // One that plays something or would lose what was typed is asked again later.
+            let tried = p.state.tried_to_rest.get();
+            let mut due = tried.map_or(left_at, |tried| tried.max(left_at)) + sleep_after;
+            if due <= now {
+                p.state.tried_to_rest.set(Some(now));
+                p.rest();
+                due = now + sleep_after;
+            }
+            next = Some(next.map_or(due, |next| next.min(due)));
+        }
+        next
+    }
+    pub(crate) fn update_compat(&self) -> Option<BrowserCommand> {
+        let link = self
+            .tabs
+            .borrow_mut()
+            .get_mut(self.active.get())
+            .and_then(|t| t.compat_link.take());
+        if let Some(url) = link {
+            self.load(url);
+        }
+        #[cfg(not(windows))]
+        blocking::poll();
+        let icon_size = (strip::ICON * self.window.scale_factor()).round() as u32;
+        let mut action = None;
+        let mut popup = None;
+        let mut full = None;
+        let mut fallback = Vec::new();
+        let mut recovery = Vec::new();
+        for (index, tab) in self.tabs.borrow_mut().iter_mut().enumerate() {
+            let Some(p) = tab.compat.clone() else { continue };
+            let state = &p.state;
+            if let Some(answer) = state.may_rest.take()
+                && tab.left_at.is_some()
+                && !tab.is_loading
+            {
+                if answer.starts_with('[') {
+                    p.discard(&answer);
+                } else {
+                    // Only Windows can let a page rest without closing it.
+                    #[cfg(windows)]
+                    p.suspend();
+                }
+            }
+            state.fetch_icon(icon_size);
+            let picture = state.picture.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(picture) = picture {
+                tab.icon = Some(Arc::new(picture));
+                self.is_changed.set(true);
+            }
+            if !state.dirty.take() {
+                continue;
+            }
+            self.is_changed.set(true);
+            if state.browser_lost.get() || state.renderer_lost.take() {
+                recovery.push((index, p.clone()));
+                continue;
+            }
+            if state.failed.get() {
+                fallback.push((index, tab.url.clone().unwrap_or_else(|| p.initial.clone())));
+                continue;
+            }
+            // Never replay stale actions after returning to a background tab.
+            let pending = (state.action.take(), state.popup.take(), state.full.take());
+            if self.active.get() == index {
+                (action, popup, full) = pending;
+            }
+            if !p.is_ready() {
+                continue;
+            }
+            tab.is_loading = state.loading.get();
+            state.can_go.set((p.has_history(false), p.has_history(true)));
+            if let Some(url) = p.source().filter(is_web) {
+                // Another site must not go by this one's icon.
+                if tab.url.as_ref().is_some_and(|old| old.host_str() != url.host_str()) {
+                    tab.icon = None;
+                    state.icon_from.take();
+                }
+                tab.url = Some(url);
+            }
+            if tab.is_loading {
+                state.has_asked.set(false);
+            } else if !state.has_asked.replace(true) {
+                p.script(FIND_ICON, Some(&state.icon));
+            }
+            if let Some(title) = p.title() {
+                // Those with messages say so in their title, and have to stay awake for it.
+                tab.is_lively |= tab.left_at.is_some()
+                    && !tab.is_loading
+                    && tab.has_page
+                    && !tab.title.is_empty()
+                    && tab.title != title;
+                tab.title = title;
+            }
+            if !tab.is_loading
+                && let Some(url) = tab.url.clone()
+            {
+                tab.has_page = true;
+                if !crate::private::is_private()
+                    && tab.noted.as_ref().is_none_or(|(last, _)| last != &url)
+                {
+                    tab.noted = Some((url.clone(), Instant::now()));
+                    self.seen.borrow_mut().push(Seen::Visit {
+                        url,
+                        title: tab.title.clone(),
+                        about: String::new(),
+                        is_typed: std::mem::take(&mut tab.is_chosen),
+                    });
+                }
+            }
+        }
+        // Reload the same web view once to keep profile, history and origin intact. A second
+        // failure waits for a manual retry instead of looping.
+        for (index, p) in recovery {
+            if index == self.active.get() {
+                self.set_fullscreen(false);
+            }
+            let recovered =
+                !p.state.browser_lost.get() && !p.state.retried.replace(true) && p.retry();
+            if !recovered {
+                let mut tabs = self.tabs.borrow_mut();
+                let tab = &mut tabs[index];
+                tab.compat = None;
+                tab.title = "This page crashed. Reload it to try again.".into();
+                tab.is_loading = false;
+                tab.has_page = false;
+                tab.icon = None;
+                self.is_switched.set(true);
+            }
+        }
+        for (index, url) in fallback {
+            let page = self.new_page(url);
+            if self.active.get() != index {
+                page.hide();
+            }
+            let mut tabs = self.tabs.borrow_mut();
+            tabs[index].compat = None;
+            tabs[index].webview = Some(page);
+        }
+        if let Some(full) = full {
+            self.set_fullscreen(full);
+        }
+        if let Some(url) = popup {
+            self.open(Some(url), true);
+        }
+        action
+    }
+}
+
+#[cfg(not(windows))]
+mod content_rules;
+#[cfg(not(windows))]
+mod blocking;
+#[cfg(windows)]
+#[path = "compat/webview.rs"]
+mod page;
+#[cfg(not(windows))]
+#[path = "compat/webkit.rs"]
+mod page;

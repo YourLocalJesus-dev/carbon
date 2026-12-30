@@ -1,4 +1,4 @@
-#define Build "..\.local\upstream\target\release"
+#define Build "..\.local\target\release"
 [Setup]
 AppId=CarbonNative.Desktop{code:TestSuffix}
 UsePreviousLanguage=no
@@ -12,7 +12,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\carbon-native.exe
-SetupIconFile=..\.local\upstream\packaging\carbon.ico
+SetupIconFile=browser\packaging\carbon.ico
 OutputDir=..\dist\native
 OutputBaseFilename=Installer
 Compression=lzma2/max

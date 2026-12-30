@@ -1,0 +1,9 @@
+Carbon Native is a fork of Sanderling by merket.
+Base revision e58fa355d0a5ce4626c8d88d5cbb0685f9652806
+https://github.com/sanderlingbrowser/sanderling/tree/e58fa355d0a5ce4626c8d88d5cbb0685f9652806
+
+Carbon maintains a local Rust source tree, with changes to the native interface,
+system web views, tab management, engine integration and packaging.
+Fork annotations in the engine include changes inherited from this base.
+The original MIT license is in LICENSE. See engine/LICENSE and js/LICENSE
+for component licenses. Changed engine sources are included with the notices.

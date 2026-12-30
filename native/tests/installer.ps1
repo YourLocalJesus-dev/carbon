@@ -2,7 +2,7 @@ param([switch]$YouTube, [switch]$TechFoundry, [switch]$Stability, [ValidateRange
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = "$root\dist\native\Installer.exe"
-$release = "$root\.local\upstream\target\release"
+$release = "$root\.local\target\release"
 $normal = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CarbonNative.Desktop_is1"
 $existing = (Get-ItemProperty -LiteralPath $normal -ErrorAction SilentlyContinue).UninstallString
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CarbonNative.Desktop.SmokeTest_is1"

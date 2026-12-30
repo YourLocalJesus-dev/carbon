@@ -51,7 +51,7 @@ jobs:
         with:
           path: &cached |
             ~/.cargo/registry
-            .local/upstream/target
+            .local/target
             .local/about
           key: package-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: package-${{ runner.os }}-

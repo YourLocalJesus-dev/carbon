@@ -57,7 +57,7 @@ RECOMMENDED = ["gstreamer1.0-gl", "mesa-vulkan-drivers", "xdg-desktop-portal"]
 
 def pictures():
     """The sizes and PNG files in the icon for Windows, so that there is one source."""
-    data = (prepare.HERE / "carbon.ico").read_bytes()
+    data = prepare.icon()
     for index in range(struct.unpack_from("<3H", data)[2]):
         width, *_, size, offset = struct.unpack_from("<4B2H2I", data, 6 + 16 * index)
         yield width or 256, data[offset:offset + size]

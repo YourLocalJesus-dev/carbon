@@ -20,7 +20,7 @@ Address-bar navigation reuses the current WebView2 controller and back stack. Hi
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
-To test recovery, run `node native/tests/recovery.mjs .local/upstream/target/release/carbon-native.exe` from the project root with Node 22.4 or newer. A disposable profile opens a loopback page and enables a temporary local debugging port. The test deliberately stops the page renderer twice, checks that its cookie survives the first reload and verifies the second failure stops at a crash message.
+To test recovery, run `node native/tests/recovery.mjs .local/target/release/carbon-native.exe` from the project root with Node 22.4 or newer. A disposable profile opens a loopback page and enables a temporary local debugging port. The test deliberately stops the page renderer twice, checks that its cookie survives the first reload and verifies the second failure stops at a crash message.
 
 WebView2 tabs share separate cookies and site storage under `%LOCALAPPDATA%\Carbon Native\WebView2`. Native extensions and Servo filter lists don't run inside them. Clearing Servo data doesn't clear this folder. To reset these tabs' site data, close Carbon Native and remove only that WebView2 folder.
 
@@ -44,8 +44,8 @@ Install Rust through rustup, Python 3.10 or newer, Clang, CMake, pkg-config and 
 ```sh
 python3 -B native/prepare.py --build
 python3 -B native/test_prepare.py
-python3 -B native/tests/webkit.py .local/upstream/target/release/carbon-native
-.local/upstream/target/release/carbon-native
+python3 -B native/tests/webkit.py .local/target/release/carbon-native
+.local/target/release/carbon-native
 ```
 
 The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown. `webkit_tabs.py` checks resting and private tabs, and `webkit_features.py` ad blocking, downloads, icons and menus. With Xwayland their windows are on your desktop, so leave the mouse and keyboard alone meanwhile.
@@ -54,7 +54,7 @@ The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X 
 
 ## Build on Windows
 
-1. Install Git, Python 3.10 or newer and Rust through rustup. Python only prepares the source and build files. The browser runs in Rust.
+1. Install Git, Python 3.10 or newer and Rust through rustup. Python selects build settings and stages the filter lists and notices. The browser runs in Rust.
 2. Install Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK. Install CMake, Ninja and LLVM 20. Add their executable folders to PATH and point LIBCLANG_PATH to the folder containing libclang.dll. The Microsoft C++ headers in Build Tools 14.44 require Clang 19 or newer.
 3. Double-click **Open Carbon Native.cmd** in the main folder. If the executable is missing, it builds the development version and opens it automatically. Keep the window open during compilation. The first run can take a long time. If interrupted, double-click again to resume. The launcher uses the local tools in `.local/engine-tools` when available.
 
@@ -67,7 +67,7 @@ python -B native/test_prepare.py
 python native/prepare.py --build
 ```
 
-Double-click **Open Carbon Native.cmd** in the main folder. It prefers the release build. For a faster development build use `python native/prepare.py --debug`. Binaries appear in `.local/upstream/target/release` or `.local/upstream/target/debug`. Keep the adjacent lists and notices folders with the executable.
+Double-click **Open Carbon Native.cmd** in the main folder. It prefers the release build. For a faster development build use `python native/prepare.py --debug`. Binaries appear in `.local/target/release` or `.local/target/debug`. Keep the adjacent lists and notices folders with the executable.
 
 Windows stores this edition’s data under `%LOCALAPPDATA%\Carbon Native`. App updates are manual. Filter lists can refresh independently. To share a problem report, review the contents and select a recipient in your own mail app.
 
@@ -86,7 +86,7 @@ The test installs a temporary copy and verifies the files, launch, YouTube home 
 
 The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
 
-To check HTTP routing and private window isolation locally, run `node native/tests/private.mjs .local/upstream/target/release/carbon-native.exe`. The test opens four windows in sequence against a loopback server. It checks that regular cookies and local storage persist and that private sessions cannot read them or each other's data.
+To check HTTP routing and private window isolation locally, run `node native/tests/private.mjs .local/target/release/carbon-native.exe`. The test opens four windows in sequence against a loopback server. It checks that regular cookies and local storage persist and that private sessions cannot read them or each other's data.
 
 ### Packages for every system
 
@@ -102,11 +102,11 @@ Before the Phase 1 fixes, the three runs took 3,450, 1,176 and 1,147 ms. Median 
 
 After deferring Servo filter parsing and painting before showing the window, three launches on the same PC took 1,241, 1,070 and 1,049 ms. Median idle CPU was 0.39% of one core and median working set was 125.1 MiB. The filter worker starts before creating the first Servo view. Hidden jobs and sessions with extensions retain eager loading.
 
-Run `./native/tests/flash.ps1 -Exe .local/upstream/target/release/carbon-native.exe` with the desktop visible. The test opens a private window and delays a dark local page for two seconds. It checks a single client-area pixel when the test window covers it. The previous release showed white in 30 of 116 samples, and this release showed white in 0 of 96 samples. This check does not cover every frame, website or display.
+Run `./native/tests/flash.ps1 -Exe .local/target/release/carbon-native.exe` with the desktop visible. The test opens a private window and delays a dark local page for two seconds. It checks a single client-area pixel when the test window covers it. The previous release showed white in 30 of 116 samples, and this release showed white in 0 of 96 samples. This check does not cover every frame, website or display.
 
-Run `node native/tests/tabs.mjs .local/upstream/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
+Run `node native/tests/tabs.mjs .local/target/release/carbon-native.exe` to open ten small local HTTP pages in a fresh profile. The test opens each address through Carbon’s normal single-instance path, checks that only the newest page is visible after every switch, and measures private working set for Carbon and its WebView2 children after four seconds at one and ten tabs. Add a number from 2 to 30 to change the tab count. These pages do not simulate video or graphics-heavy sites.
 
-Run `python -B native/tests/webview_memory.py .local/upstream/target/release/carbon-native.exe` to measure nine tabs before and after they rest. It also checks that a closed tab comes back where it was and that drafts and session storage are kept. It presses keys, so leave the computer alone for the two minutes it takes.
+Run `python -B native/tests/webview_memory.py .local/target/release/carbon-native.exe` to measure nine tabs before and after they rest. It also checks that a closed tab comes back where it was and that drafts and session storage are kept. It presses keys, so leave the computer alone for the two minutes it takes.
 
 Three alternating runs of the build before and after this change on one GitHub machine, with nine small pages of which eight rest:
 
@@ -120,7 +120,7 @@ What is in memory varies, because Windows moves parts of hidden pages out by its
 To run the keyboard mapping tests separately on Windows, use the following commands from the repository root after setup.
 
 ```powershell
-rustc --edition 2024 --test native/shortcuts.rs -o .local/keys-test.exe
+rustc --edition 2024 --test native/browser/src/tabs/shortcuts.rs -o .local/keys-test.exe
 & ./.local/keys-test.exe
 ```
 
@@ -143,6 +143,6 @@ The installed ten-tab test measured 151.1 MiB private at one tab and 250 MiB at 
 
 ## Maintaining the fork
 
-The preparation script fetches [Sanderling at a pinned revision](https://github.com/sanderlingbrowser/sanderling/tree/e58fa355d0a5ce4626c8d88d5cbb0685f9652806) into the ignored `.local/upstream` folder. Edit the tracked files in `native/` to change future builds. The script stops if applying an overlay would overwrite an unknown local source edit. Keep the original license and copyright notices in place.
+The complete Rust workspace is in [browser/](browser/). Edit the files there directly. The build uses the local source tree and Cargo.lock. A first build still needs the toolchain and third-party dependencies. See [source attribution](../docs/notices/SOURCE.txt) for the fork history.
 
 The shell uses the MIT license, the JavaScript engine uses BSD-3-Clause and the Servo components use MPL-2.0. The vendored libraries and filter lists have separate notices. The native installer includes the modified MPL-covered source and links to the pinned base. Review the notices and source availability before public distribution.

@@ -1,4 +1,4 @@
-"""Build Carbon Native's Windows installer from the pinned sources."""
+"""Build Carbon Native's Windows installer from local sources."""
 import hashlib
 import json
 import os
@@ -12,12 +12,13 @@ import sys
 import prepare
 
 BASE = prepare.SOURCE
-RELEASE = BASE / "target/release"
+RELEASE = prepare.TARGET / "release"
 DIST = prepare.ROOT / "dist/native"
 LOCAL = prepare.ROOT / ".local"
 
 
 def notices(target="x86_64-pc-windows-msvc"):
+    LOCAL.mkdir(parents=True, exist_ok=True)
     os.environ.update(prepare.build_environment(False))
     packaging = runpy.run_path(str(BASE / "packaging/package.py"))
     report = LOCAL / "cargo-licenses.txt"

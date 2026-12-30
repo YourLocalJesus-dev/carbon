@@ -1,5 +1,5 @@
 param(
-    [string]$Exe = "$PSScriptRoot\..\..\.local\upstream\target\release\carbon-native.exe",
+    [string]$Exe = "$PSScriptRoot\..\..\.local\target\release\carbon-native.exe",
     [ValidateRange(1,20)][int]$Runs = 3
 )
 # Measures the main process with a fresh blank profile. This is not a disk-cold launch.
