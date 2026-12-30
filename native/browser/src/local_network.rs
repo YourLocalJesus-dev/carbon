@@ -220,6 +220,51 @@ pub fn is_local(address: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use net_traits::blob_url_store::UrlWithBlobClaim;
+    use net_traits::request::{Referrer, RequestBuilder};
+    use servo_url::ServoUrl;
+
+    #[test]
+    fn public_page_cannot_fetch_a_local_favicon() {
+        let network = LocalNetwork::default();
+        let destination = ServoUrl::parse("http://localhost:8080/favicon.ico").unwrap();
+        let public_page = ServoUrl::parse("https://attacker.example/").unwrap();
+        let request = RequestBuilder::new(
+            None,
+            UrlWithBlobClaim::from_url_without_having_claimed_blob(destination.clone()),
+            Referrer::NoReferrer,
+        )
+        .origin(public_page.origin())
+        .build();
+
+        assert!(!network.may_ask(&request));
+
+        // A public favicon host must not be able to redirect the native fetch into localhost.
+        let public_icon = ServoUrl::parse("https://icons.example/favicon.ico").unwrap();
+        let redirected = RequestBuilder::new(
+            None,
+            UrlWithBlobClaim::from_url_without_having_claimed_blob(destination.clone()),
+            Referrer::NoReferrer,
+        )
+        .origin(public_page.origin())
+        .url_list(vec![
+            UrlWithBlobClaim::from_url_without_having_claimed_blob(public_icon),
+            UrlWithBlobClaim::from_url_without_having_claimed_blob(destination.clone()),
+        ])
+        .build();
+        assert!(!network.may_ask(&redirected));
+
+        // This was the faulty attribution: using the destination as the origin makes
+        // localhost appear to be the initiator and incorrectly grants local access.
+        let wrongly_attributed = RequestBuilder::new(
+            None,
+            UrlWithBlobClaim::from_url_without_having_claimed_blob(destination.clone()),
+            Referrer::NoReferrer,
+        )
+        .origin(destination.origin())
+        .build();
+        assert!(network.may_ask(&wrongly_attributed));
+    }
 
     #[test]
     fn names() {
