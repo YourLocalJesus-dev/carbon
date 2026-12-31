@@ -1,4 +1,4 @@
-param([switch]$YouTube, [switch]$TechFoundry, [switch]$Stability, [ValidateRange(0,5)][int]$PlaybackRuns = 0)
+param([switch]$Preview8, [switch]$YouTube, [switch]$TechFoundry, [switch]$Stability, [ValidateRange(0,5)][int]$PlaybackRuns = 0)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $setup = "$root\dist\native\Installer.exe"
@@ -22,12 +22,23 @@ Invoke-CarbonSetup $setup ($flags + @("/CARBONTEST=1","/NOICONS",'/TASKS=""',('/
 try {
     if (!(Test-Path $key)) { throw "Uninstaller registration missing" }
     foreach ($name in @("carbon-native.exe","lists\easylist.txt","lists\easyprivacy.txt","notices\LICENSE",
-            "notices\THIRD-PARTY-LICENSES.txt","notices\engine\servo-script\dom\svg\svgsvgelement.rs")) {
+            "notices\Carbon-AGPL-3.0.txt","notices\THIRD-PARTY-LICENSES.txt","notices\engine\servo-script\dom\svg\svgsvgelement.rs")) {
         if ((Get-FileHash "$target\$name").Hash -ne (Get-FileHash "$release\$name").Hash) {
             throw "Unexpected file content for $name"
         }
     }
-    "PASS installed payload and registration"
+    $version = (Get-ItemProperty -LiteralPath $key).DisplayVersion
+    # Inno Setup pads the PE product-version field with spaces.
+    if ($version -ne (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim()) {
+        throw "Installed version $version does not match setup metadata"
+    }
+    "PASS installed payload and registration $version"
+    if ($Preview8) {
+        foreach ($test in "preferences", "minimized", "servo_live") {
+            python -B -u "$PSScriptRoot\$test.py" $exe
+            if ($LASTEXITCODE) { throw "$test failed" }
+        }
+    }
     if ($TechFoundry) {
         node "$PSScriptRoot\techfoundry.mjs" $exe
         if ($LASTEXITCODE) { throw "TechFoundry rendering test failed" }
