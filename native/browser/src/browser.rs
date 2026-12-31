@@ -981,8 +981,11 @@ impl Browser {
         if let Some(page) = self.tabs.page() {
             page.paint();
         }
+        // Consume the pending update even in fullscreen. Otherwise every
+        // event requests another draw until the toolbar is shown again.
+        let strip_changed = self.tabs.is_changed.take();
         if self.tabs.strip_height() > 0 {
-            if self.tabs.is_changed.take() {
+            if strip_changed {
                 let tabs = self.tabs.views();
                 let view = view(
                     &self.window,

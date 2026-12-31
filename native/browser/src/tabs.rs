@@ -333,6 +333,8 @@ pub struct Tabs {
     pub is_switched: Cell<bool>,
     /// Set when there is something new to draw.
     pub is_frame_ready: Cell<bool>,
+    /// Hide the active Servo page too while Windows has minimized its window.
+    minimized: Cell<bool>,
     /// When the first page had loaded.
     pub loaded_at: Cell<Option<Instant>>,
     pub last_input: Cell<Option<Instant>>,
@@ -409,6 +411,7 @@ impl Tabs {
             is_changed: Cell::new(true),
             is_switched: Cell::new(true),
             is_frame_ready: Cell::default(),
+            minimized: Cell::default(),
             loaded_at: Cell::default(),
             last_input: Cell::default(),
             link: RefCell::default(),
@@ -695,6 +698,9 @@ impl Tabs {
         // The window may have changed size while no page was there to be told.
         webview.resize(self.page_size());
         webview.set_page_zoom(self.zoom.get());
+        if self.minimized.get() {
+            webview.hide();
+        }
         webview
     }
 
@@ -828,7 +834,7 @@ impl Tabs {
             before.set_focused(false);
             before.hide();
         }
-        if let Some(now) = now {
+        if let Some(now) = now && !self.minimized.get() {
             now.show();
         }
         self.is_changed.set(true);
@@ -1347,6 +1353,29 @@ impl Tabs {
     /// Call this when the window or the strip has another size.
     pub fn resize(&self) {
         let window = self.window.inner_size();
+        #[cfg(windows)]
+        {
+            // Hiding the view stops Servo's animation ticks. Suppressing paint
+            // alone leaves scripts and the compositor producing unseen frames.
+            let hidden = window.width == 0 || window.height == 0
+                || self.window.is_minimized() == Some(true);
+            if self.minimized.replace(hidden) != hidden {
+                self.is_frame_ready.set(false);
+                if let Some(page) = self.page() {
+                    if hidden {
+                        page.hide();
+                    } else {
+                        page.show();
+                    }
+                }
+                if !hidden {
+                    self.window.request_redraw();
+                }
+            }
+            if hidden {
+                return;
+            }
+        }
         if window.width == 0 || window.height == 0 {
             // It is minimized.
             return;
@@ -1454,8 +1483,10 @@ impl WebViewDelegate for Tabs {
     }
 
     fn notify_new_frame_ready(&self, _: WebView) {
+        if self.minimized.get() || self.is_frame_ready.replace(true) {
+            return;
+        }
         memory::note_picture();
-        self.is_frame_ready.set(true);
         self.window.request_redraw();
     }
 
