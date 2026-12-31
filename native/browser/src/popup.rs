@@ -197,6 +197,19 @@ impl Popup {
         )
     }
 
+    pub fn area(&self) -> Option<vello_cpu::kurbo::Rect> {
+        let (corner, size) = (self.corner(), self.context.size());
+        let (left, top) = (f64::from(corner.x), f64::from(corner.y));
+        self.is_visible().then(|| {
+            vello_cpu::kurbo::Rect::new(
+                left,
+                top,
+                left + f64::from(size.width),
+                top + f64::from(size.height),
+            )
+        })
+    }
+
     /// The point on the popup's page for one on the window, if the popup is there.
     pub fn point(&self, on_window: DevicePoint) -> Option<DevicePoint> {
         let size = self.context.size();

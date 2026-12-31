@@ -139,6 +139,10 @@ impl ImportDialog {
         dialog
     }
 
+    pub fn area(&self) -> Rect {
+        self.place
+    }
+
     /// Only for a dialog that has not finished, as there can be none otherwise.
     pub fn source(&self) -> &Source {
         &self.sources[self.chosen]

@@ -1070,7 +1070,14 @@ impl Browser {
     fn fit_web(&mut self) {
         let areas = (self.menus.iter().map(|menu| menu.area()))
             .chain(self.suggestions.iter().map(|list| list.area()))
-            .chain(self.download_list.iter().map(|list| list.area()));
+            .chain(self.download_list.iter().map(|list| list.area()))
+            .chain(self.popup.iter().filter_map(|popup| popup.area()))
+            .chain(self.editor.iter().map(|editor| editor.area()))
+            .chain(
+                (self.import.iter())
+                    .filter(|_| !self.tabs.is_fullscreen.get())
+                    .map(|dialog| dialog.area()),
+            );
         let holes: Vec<_> = areas
             .map(|area| {
                 let (left, top) = (area.x0.floor() as i32, area.y0.floor() as i32);
@@ -1078,8 +1085,7 @@ impl Browser {
             })
             .collect();
         let is_covered = (cfg!(not(target_os = "linux")) && !holes.is_empty())
-            || self.popup.is_some() || self.import.is_some()
-            || self.editor.is_some() || self.printing.is_some()
+            || self.printing.is_some()
             || overlay(&mut self.overlays, &self.tabs).is_some();
         let bar = self.find_bar.as_ref().map_or(0.0, |bar| bar.area().height());
         self.tabs.fit_compat(!is_covered, bar.ceil() as u32, &holes);
