@@ -1764,6 +1764,9 @@ async fn http_network_or_cache_fetch(
     } else {
         None
     };
+    if let Some(response) = crate::download::claim(http_request) {
+        return response;
+    }
 
     let should_wait = {
         // Enter critical section on cache entry.
@@ -1856,6 +1859,9 @@ async fn http_network_or_cache_fetch(
             true
         }
     }; // Exit Critical Section on cache entry
+    if let Some(response) = &response {
+        crate::download::park(&http_fetch_params.request, response);
+    }
     drop(first_request);
 
     if should_wait {

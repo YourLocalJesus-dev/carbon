@@ -8,8 +8,8 @@
 
 use std::pin::pin;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use headers::{ContentType, HeaderMapExt};
 use http::StatusCode;
@@ -18,14 +18,17 @@ use mime::Mime;
 use net_traits::blob_url_store::parse_blob_url;
 use net_traits::filemanager_thread::FileTokenCheck;
 use net_traits::mime_classifier::{ApacheBugFlag, MediaType, MimeClassifier, NoSniffFlag};
-use net_traits::request::{Destination, Initiator, Request};
+use net_traits::request::{Destination, Initiator, Request, RequestId};
 use net_traits::response::{Response, ResponseBody};
 use net_traits::{FetchTaskTarget, LoadContext, ResourceFetchTiming};
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use servo_base::id::WebViewId;
 use servo_url::ServoUrl;
 use tokio::time::{sleep, timeout};
 
 use crate::fetch::methods::{Data, DoneChannel, FetchContext, Target, fetch};
+use crate::http_cache::is_early_page;
 
 /// How often a download that gets nothing looks whether it is still wanted.
 const LOOK: Duration = Duration::from_millis(500);
@@ -67,6 +70,61 @@ static HANDLER: RwLock<Option<Arc<dyn DownloadHandler>>> = RwLock::new(None);
 /// The handler is for the whole process. Without one, nothing is downloaded.
 pub fn set_download_handler(handler: Option<Arc<dyn DownloadHandler>>) {
     *HANDLER.write().unwrap_or_else(PoisonError::into_inner) = handler;
+}
+
+const CLICK_LIMIT: Duration = Duration::from_secs(5);
+
+type Parked = FxHashMap<(WebViewId, ServoUrl), RequestId>;
+
+static PARKED: LazyLock<Mutex<Parked>> = LazyLock::new(Mutex::default);
+
+fn parking_place(request: &Request) -> Option<(WebViewId, ServoUrl)> {
+    Some((request.target_webview_id?, request.current_url()))
+}
+
+pub(crate) fn park(request: &Request, response: &Response) {
+    if is_early_page(request) &&
+        handler(request, response).is_some() &&
+        let Some(place) = parking_place(request)
+    {
+        PARKED.lock().insert(place, request.id);
+    }
+}
+
+pub(crate) fn claim(request: &Request) -> Option<Response> {
+    if request.destination != Destination::Document || is_early_page(request) {
+        return None;
+    }
+    PARKED.lock().remove(&parking_place(request)?)?;
+    Some(no_content(request))
+}
+
+async fn is_claimed(request: &Request) -> bool {
+    let Some(place) = parking_place(request) else {
+        return false;
+    };
+    let since = Instant::now();
+    while PARKED.lock().get(&place) == Some(&request.id) {
+        if since.elapsed() >= CLICK_LIMIT {
+            let mut parked = PARKED.lock();
+            if parked.get(&place) == Some(&request.id) {
+                parked.remove(&place);
+                return false;
+            }
+            return true;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    true
+}
+
+fn no_content(request: &Request) -> Response {
+    let mut empty = Response::new(
+        request.current_url(),
+        ResourceFetchTiming::new(request.timing_type()),
+    );
+    empty.status = StatusCode::NO_CONTENT.into();
+    empty
 }
 
 /// The handler, if this response is to be saved and not shown.
@@ -134,16 +192,18 @@ pub(crate) async fn run(
     // The cache has this response too, and is not to keep it.
     response.aborted.store(true, Ordering::Release);
 
-    let mut empty = Response::new(
-        request.current_url(),
-        ResourceFetchTiming::new(request.timing_type()),
-    );
-    empty.status = StatusCode::NO_CONTENT.into();
+    let empty = no_content(request);
     target.process_response(request, &empty);
     target.process_response_eof(request, &empty);
 
     let actual = response.actual_response();
     actual.aborted.store(true, Ordering::Release);
+    context.cancellation_listener.hold(true);
+    if is_early_page(request) && !is_claimed(request).await {
+        context.cancellation_listener.hold(false);
+        context.cancellation_listener.cancel_detached();
+        return empty;
+    }
     let header = |name| {
         actual
             .headers
@@ -180,7 +240,6 @@ pub(crate) async fn run(
         context.cancellation_listener.cancel_detached();
         return empty;
     };
-    context.cancellation_listener.hold(true);
     while sink.is_waiting() {
         sleep(LOOK / 5).await;
     }
