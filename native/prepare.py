@@ -9,7 +9,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SOURCE = HERE / "browser"
 TARGET = ROOT / ".local/target"
-REV = "e58fa355d0a5ce4626c8d88d5cbb0685f9652806"
 VERSION = "0.1.0-preview.8"
 SVG = "engine/servo-script/dom/svg/svgsvgelement.rs"
 SURFMAN = "vendor/surfman/src/base/io_surface/surface.rs"

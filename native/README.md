@@ -201,8 +201,8 @@ Both installed repeats passed, recording 1,449 and 1,451 frames. The final priva
 
 The installed ten-tab test measured 151.1 MiB private at one tab and 250 MiB at ten. A previous run reported no visible page at tab seven. Both the standalone and installed repeats passed. One installed playback launch and one new-tab launch stopped responding before the title changed. The cause remains unresolved. The tests stop on these failures.
 
-## Maintaining the fork
+## Maintaining the source
 
-The complete Rust workspace is in [browser/](browser/). Edit the files there directly. The build uses the local source tree and Cargo.lock. A first build still needs the toolchain and third-party dependencies. See [source attribution](../docs/notices/SOURCE.txt) for the fork history.
+The complete Rust workspace is in [browser/](browser/). Edit the files there directly. The build uses the local source tree and Cargo.lock. A first build still needs the toolchain and third-party dependencies. See the [source and license notices](../docs/notices/SOURCE.txt).
 
-The root [Carbon license](../LICENSE) is AGPL v3. The installer includes it as `notices/Carbon-AGPL-3.0.txt` alongside the upstream MIT shell notice, BSD-3-Clause JavaScript engine license and MPL-2.0 Servo license. The vendored libraries and filter lists have separate notices. The native installer includes the modified MPL-covered source and links to the pinned base. Review the notices and source availability before public distribution.
+The root [Carbon license](../LICENSE) is AGPL v3. The installer includes it as `notices/Carbon-AGPL-3.0.txt` alongside the MIT notice, BSD-3-Clause JavaScript engine license and MPL-2.0 Servo license. The vendored libraries and filter lists have separate notices. The native installer includes the modified MPL-covered source. Review the notices and source availability before public distribution.

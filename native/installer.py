@@ -29,7 +29,7 @@ def notices(target="x86_64-pc-windows-msvc"):
     dest = RELEASE / "notices"
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "THIRD-PARTY-LICENSES.txt").write_text(licenses + "\n" + native, encoding="utf8")
-    (dest / "revision.txt").write_text(prepare.REV + "\n", encoding="ascii")
+    (dest / "revision.txt").write_text(prepare.VERSION + "\n", encoding="ascii")
 
 
 def main():
@@ -39,7 +39,7 @@ def main():
     subprocess.run([sys.executable, "-B", str(prepare.HERE / "prepare.py"), "--build"], check=True)
     if "--reuse-notices" not in sys.argv:
         notices()
-    if (RELEASE / "notices/revision.txt").read_text().strip() != prepare.REV:
+    if (RELEASE / "notices/revision.txt").read_text().strip() != prepare.VERSION:
         raise SystemExit("Regenerate notices for the current source revision.")
     compiler = LOCAL / "installer/inno/tools/ISCC.exe"
     if not compiler.exists():

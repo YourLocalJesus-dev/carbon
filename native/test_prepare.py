@@ -68,7 +68,8 @@ class PreparedBrowser(unittest.TestCase):
     def test_local_sources(self):
         self.assertEqual(prepare.SOURCE, prepare.HERE / "browser")
         self.assertIn('name = "carbon"', read("Cargo.lock"))
-        self.assertIn(prepare.REV, (prepare.ROOT / "docs/notices/SOURCE.txt").read_text("utf8"))
+        self.assertIn("MIT license", (prepare.ROOT / "docs/notices/SOURCE.txt").read_text("utf8"))
+        self.assertIn("Copyright (c)", read("LICENSE"))
         self.assertFalse(any(line.strip() and not line.startswith("#")
                              for line in read("packaging/update-keys.txt").splitlines()))
 
