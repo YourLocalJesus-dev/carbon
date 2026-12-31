@@ -339,6 +339,7 @@ struct Browser {
     downloads_view: Option<DownloadsView>,
     /// How many there have been, for noticing new ones.
     last_download: u64,
+    has_question: bool,
     download_list: Option<DownloadList>,
     /// The notifications of extensions.
     notices: Notices,
@@ -624,6 +625,7 @@ impl Browser {
             downloads: shared.downloads.clone(),
             downloads_view: None,
             last_download: 0,
+            has_question: false,
             download_list: None,
             notices: Notices::default(),
             data,
@@ -826,7 +828,8 @@ impl Browser {
             self.tabs.is_changed.set(true);
         }
         self.update_pop_ups(is_switched);
-        if changes.has_new_downloads {
+        let can_ask = self.editor.is_none() && !self.tabs.is_fullscreen.get();
+        if changes.has_new_downloads || (self.has_question && can_ask) {
             let is_current = self.shared.windows.current() == self.id;
             self.show_new_downloads(is_current);
         }
@@ -871,11 +874,17 @@ impl Browser {
                 .filter(|length| *length > 0)
                 .map(|length| received as f64 / length as f64),
         });
-        if last > self.last_download {
+        if last > self.last_download || self.has_question {
+            let is_asking = downloads.is_asking();
             self.last_download = last;
+            self.has_question = false;
             // Not over something that is being typed.
-            if self.editor.is_none() && can_open && self.tabs.library()!=Some(Library::Downloads) {
-                self.show_downloads();
+            if can_open && self.tabs.library() != Some(Library::Downloads) {
+                if self.editor.is_none() && !self.tabs.is_fullscreen.get() {
+                    self.show_downloads();
+                } else {
+                    self.has_question = is_asking;
+                }
             }
         } else if self.download_list.is_some() {
             self.fill_download_list();
@@ -914,6 +923,7 @@ impl Browser {
             Wish::Nothing => {}
             Wish::Show(path) => downloads::show_in_folder(&path),
             Wish::Stop(id) => downloads.stop(id),
+            Wish::Save(id) => downloads.answer(id, true),
             Wish::Clear => {
                 downloads.clear();
                 self.close_popup();

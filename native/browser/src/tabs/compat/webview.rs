@@ -55,23 +55,72 @@ pub(super) fn cancel_stopped() {
     }
 }
 
+type Waiting = (u64, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral);
+
+thread_local! {
+    static ASKED: RefCell<Vec<Waiting>> = const { RefCell::new(Vec::new()) };
+}
+
+fn ask_download(args: &ICoreWebView2DownloadStartingEventArgs) -> windows::core::Result<bool> {
+    unsafe {
+        let Some(files) = super::downloads() else {
+            return Ok(false);
+        };
+        let op = args.DownloadOperation()?;
+        let mut raw = PWSTR::null();
+        op.Uri(&mut raw)?;
+        let Ok(url) = Url::parse(&take_pwstr(raw)) else {
+            return Ok(false);
+        };
+        raw = PWSTR::null();
+        args.ResultFilePath(&mut raw)?;
+        let path = std::path::PathBuf::from(take_pwstr(raw));
+        let mut size = -1;
+        op.TotalBytesToReceive(&mut size)?;
+        let deferral = args.GetDeferral()?;
+        let Some(id) = files.ask_web_view(url, path, u64::try_from(size).ok()) else {
+            args.SetCancel(true)?;
+            deferral.Complete()?;
+            return Ok(true);
+        };
+        ASKED.with_borrow_mut(|asked| asked.push((id, args.clone(), deferral)));
+        Ok(true)
+    }
+}
+
+pub(super) fn answer_downloads() {
+    if ASKED.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let Some(files) = super::downloads() else {
+        return;
+    };
+    let answered: Vec<_> = ASKED.with_borrow_mut(|asked| {
+        asked.extract_if(.., |(id, ..)| !files.is_waiting(*id)).collect()
+    });
+    for (id, args, deferral) in answered {
+        unsafe {
+            let is_begun = files.is_running(id)
+                && args
+                    .DownloadOperation()
+                    .and_then(|op| observe_download(op, id, files.clone()))
+                    .is_ok();
+            if !is_begun {
+                let _ = args.SetCancel(true);
+                files.stop(id);
+            }
+            let _ = deferral.Complete();
+        }
+    }
+}
+
 fn observe_download(
     op: ICoreWebView2DownloadOperation,
+    id: u64,
     files: carbon::downloads::Downloads,
 ) -> windows::core::Result<()> {
     use carbon::downloads::{Problem, State as Status};
     unsafe {
-        let mut raw = PWSTR::null();
-        op.Uri(&mut raw)?;
-        let Ok(url) = Url::parse(&take_pwstr(raw)) else {
-            return Ok(());
-        };
-        raw = PWSTR::null();
-        op.ResultFilePath(&mut raw)?;
-        let path = std::path::PathBuf::from(take_pwstr(raw));
-        let mut size = -1;
-        op.TotalBytesToReceive(&mut size)?;
-        let id = files.observe_web(url, path, u64::try_from(size).ok());
         let update = move |op: ICoreWebView2DownloadOperation| {
             let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
             let mut bytes = 0;
@@ -297,8 +346,10 @@ impl Page {
                 // Leave OS prompts, destination selection and reputation checks intact.
                 let _ = web4.add_DownloadStarting(
                     &DownloadStartingEventHandler::create(Box::new(|_, args| {
-                        if let (Some(args), Some(files)) = (args, super::downloads()) {
-                            observe_download(args.DownloadOperation()?, files)?;
+                        if let Some(args) = args
+                            && !ask_download(&args).unwrap_or(false)
+                        {
+                            args.SetCancel(true)?;
                         }
                         Ok(())
                     })),

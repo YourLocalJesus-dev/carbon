@@ -210,6 +210,7 @@ impl Browser {
                             .into_iter()
                             .map(|file| {
                                 let status = match file.state {
+                                    State::Asking => "Click to save",
                                     State::Done => "Completed",
                                     State::Running => "Downloading",
                                     State::Stopped => "Cancelled",
@@ -387,11 +388,13 @@ impl Browser {
             Origin::File(file) => {
                 if let Some(d) = &self.downloads {
                     if action {
-                        if file.state == State::Running {
+                        if file.state.is_active() {
                             d.stop(file.id)
                         } else {
                             d.forget(&[file.id])
                         }
+                    } else if file.state == State::Asking {
+                        d.answer(file.id, true);
                     } else if file.state == State::Done {
                         downloads::show_in_folder(&file.path);
                     }
@@ -515,7 +518,7 @@ impl Browser {
                 let button = match &row.source {
                     Origin::Setting(value, _) => value.as_str(),
                     Origin::Bookmark(_) => "Edit",
-                    Origin::File(f) if f.state == State::Running => "Cancel",
+                    Origin::File(f) if f.state.is_active() => "Cancel",
                     _ => "Remove",
                 };
                 let value_x = w - if p.kind == Library::Settings { 122. } else { 98. };

@@ -229,7 +229,7 @@ pub fn call(
         "erase" => {
             let ids: Vec<_> = search(downloads.items(), first)?
                 .iter()
-                .filter(|item| item.state != State::Running)
+                .filter(|item| !item.state.is_active())
                 .map(|item| item.id)
                 .collect();
             downloads.forget(&ids);
@@ -310,7 +310,7 @@ fn describe_unchecked(item: &Item) -> Value {
 
 fn state(item: &Item) -> &'static str {
     match item.state {
-        State::Running => "in_progress",
+        State::Asking | State::Running => "in_progress",
         State::Done => "complete",
         State::Stopped | State::Failed(_) => "interrupted",
     }
@@ -318,7 +318,7 @@ fn state(item: &Item) -> &'static str {
 
 fn error(item: &Item) -> Option<&'static str> {
     Some(match &item.state {
-        State::Running | State::Done => return None,
+        State::Asking | State::Running | State::Done => return None,
         State::Stopped => "USER_CANCELED",
         State::Failed(Problem::DiskFull) => "FILE_NO_SPACE",
         State::Failed(Problem::NoAccess) => "FILE_ACCESS_DENIED",

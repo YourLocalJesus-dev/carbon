@@ -144,19 +144,46 @@ def main():
             "the menu stayed open"
         print("menus: the page stays, and a click on it closes the menu")
 
+        tool("key", "ctrl+d")
+        assert seen(env, photos / "editor.png", lambda: color(photos / "editor.png", in_menu, 160) != beside), \
+            "the bookmark editor did not open"
+        assert color(photos / "editor.png", 300, 160) == beside, "the page is gone behind the editor"
+        tool("key", "Escape")
+        time.sleep(0.5)
+        print("editor: the page stays next to it")
+
         tool("mousemove", "300", "400", "click", "1")
         folder = Path(env["HOME"]) / "Downloads"
+        is_listed = seen(env, photos / "download.png",
+                         lambda: color(photos / "download.png", in_menu, 160) != beside)
+        assert color(photos / "download.png", 300, 160) == beside, "the page is gone behind the question"
+        time.sleep(2)
+        assert not folder.exists() or not list(folder.iterdir()), "it was saved without asking"
+        print("downloads: nothing is saved before the answer")
+
+        def answer(is_wanted):
+            left, top = answers[is_wanted]
+            tool("mousemove", str(left), str(top), "click", "1")
+        answers = {True: (width - 148, 109), False: (width - 83, 109)}
+        answer(True)
         end = time.monotonic() + 8
         while not (folder / "report.bin").exists() and time.monotonic() < end:
             time.sleep(0.1)
-        is_listed = seen(env, photos / "download.png",
-                         lambda: color(photos / "download.png", in_menu, 160) != beside)
         assert (folder / "report.bin").stat().st_size == 300_000
         assert [path.name for path in folder.iterdir()] == ["report.bin"], list(folder.iterdir())
         assert is_listed, "the list of downloads did not open"
         tool("mousemove", "300", "600", "click", "1")
         time.sleep(1.5)
         tool("mousemove", "300", "400", "click", "1")
+        time.sleep(1.5)
+        answer(False)
+        time.sleep(1)
+        assert [path.name for path in folder.iterdir()] == ["report.bin"], "it was saved after a no"
+        tool("mousemove", "300", "600", "click", "1")
+        time.sleep(1)
+        tool("mousemove", "300", "400", "click", "1")
+        time.sleep(1.5)
+        answer(True)
         time.sleep(1.5)
         assert sorted(path.name for path in folder.iterdir()) == ["report (1).bin", "report.bin"]
         print("downloads: files are listed, and a second one gets a name of its own")

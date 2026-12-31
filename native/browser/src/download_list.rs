@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use carbon::downloads::{Item, State, size};
 use servo::{DevicePoint, WindowRenderingContext};
@@ -18,12 +19,16 @@ const ROW: f64 = 54.0;
 const FOOT: f64 = 34.0;
 const PADDING: f64 = 6.0;
 const STOP: f64 = 24.0;
+const ANSWER: (f64, f64) = (58.0, 28.0);
+const ANSWER_DELAY: Duration = Duration::from_millis(600);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
     /// Its place in the list.
     Item(usize),
     Stop(usize),
+    Save(usize),
+    Refuse(usize),
     Clear,
 }
 
@@ -32,6 +37,7 @@ pub enum Wish {
     Nothing,
     Show(PathBuf),
     Stop(u64),
+    Save(u64),
     Clear,
 }
 
@@ -44,6 +50,7 @@ pub struct DownloadList {
     scale: f64,
     hovered: Option<Target>,
     is_drawn: bool,
+    opened_at: Instant,
 }
 
 impl DownloadList {
@@ -55,6 +62,7 @@ impl DownloadList {
             scale: 1.0,
             hovered: None,
             is_drawn: false,
+            opened_at: Instant::now(),
         }
     }
 
@@ -98,6 +106,12 @@ impl DownloadList {
                 continue;
             }
             return match item.state {
+                State::Asking if answer_button(row, 1).contains((x, y)) => {
+                    Some(Target::Save(index))
+                }
+                State::Asking if answer_button(row, 0).contains((x, y)) => {
+                    Some(Target::Refuse(index))
+                }
                 State::Running if stop_button(row).contains((x, y)) => Some(Target::Stop(index)),
                 State::Done => Some(Target::Item(index)),
                 _ => None,
@@ -108,7 +122,7 @@ impl DownloadList {
     }
 
     fn can_clear(&self) -> bool {
-        self.items.iter().any(|item| item.state != State::Running)
+        self.items.iter().any(|item| !item.state.is_active())
     }
 
     /// Returns whether it looks different now.
@@ -124,6 +138,11 @@ impl DownloadList {
         match self.at(point) {
             Some(Target::Item(index)) => Wish::Show(self.items[index].path.clone()),
             Some(Target::Stop(index)) => Wish::Stop(self.items[index].id),
+            Some(Target::Save(index)) if self.opened_at.elapsed() >= ANSWER_DELAY => {
+                Wish::Save(self.items[index].id)
+            }
+            Some(Target::Save(_)) => Wish::Nothing,
+            Some(Target::Refuse(index)) => Wish::Stop(self.items[index].id),
             Some(Target::Clear) => Wish::Clear,
             None => Wish::Nothing,
         }
@@ -159,9 +178,12 @@ impl DownloadList {
                 canvas.fill(&rounded(row, 6.0, scale), colors.hover);
             }
             let is_running = item.state == State::Running;
+            let is_asking = item.state == State::Asking;
             let left = row.x0 + 10.0;
             let right = if is_running {
                 stop_button(row).x0 - 6.0
+            } else if is_asking {
+                answer_button(row, 1).x0 - 8.0
             } else {
                 row.x1 - 10.0
             };
@@ -172,12 +194,27 @@ impl DownloadList {
                 canvas.unclip();
             };
             let color = match item.state {
-                State::Running | State::Done => colors.text,
+                State::Asking | State::Running | State::Done => colors.text,
                 _ => colors.faint,
             };
             text(&item.name, large, 21.0, color);
             let status = status(item, self.hovered == Some(Target::Item(index)));
             text(&status, small, 38.0, colors.faint);
+            if is_asking {
+                for (place, label, target) in [
+                    (1, "Save", Target::Save(index)),
+                    (0, "Cancel", Target::Refuse(index)),
+                ] {
+                    let area = answer_button(row, place);
+                    let is_hovered = self.hovered == Some(target);
+                    let back = if is_hovered { colors.hover } else { colors.field };
+                    canvas.fill(&rounded(area, 6.0, scale), back);
+                    let line = fonts.line(label, small);
+                    let x = area.center().x * scale - f64::from(line.width) / 2.0;
+                    let color = if place == 1 { colors.accent } else { colors.text };
+                    canvas.text(&line, small, (x, (area.center().y + 4.0) * scale), color);
+                }
+            }
             if !is_running {
                 continue;
             }
@@ -224,8 +261,16 @@ fn stop_button(row: Rect) -> Rect {
     Rect::from_center_size((row.x1 - 8.0 - STOP / 2.0, row.center().y), (STOP, STOP))
 }
 
+fn answer_button(row: Rect, place: usize) -> Rect {
+    let right = row.x1 - 8.0 - place as f64 * (ANSWER.0 + 6.0);
+    let center = (right - ANSWER.0 / 2.0, row.center().y);
+    Rect::from_center_size(center, ANSWER)
+}
+
 fn status(item: &Item, is_hovered: bool) -> String {
     match (&item.state, item.length) {
+        (State::Asking, Some(length)) => format!("{} from {}", size(length), item.site()),
+        (State::Asking, None) => format!("From {}", item.site()),
         (State::Running, Some(length)) => {
             format!("{} of {}", size(item.received), size(length))
         }

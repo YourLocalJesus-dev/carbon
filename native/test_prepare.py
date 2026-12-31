@@ -103,7 +103,7 @@ class PreparedBrowser(unittest.TestCase):
         self.assertIn("!media.paused && !media.ended", tabs)
 
     def test_web_downloads_and_filters(self):
-        self.assertIn("fn begin_web(", read("src/downloads.rs"))
+        self.assertIn("fn ask_web(", read("src/downloads.rs"))
         browser = read("src/browser.rs")
         self.assertIn("compat::connect(", browser)
         self.assertIn("PageCommand::Dismiss", browser)

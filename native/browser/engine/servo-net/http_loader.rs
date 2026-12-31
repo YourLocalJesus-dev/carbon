@@ -2618,6 +2618,7 @@ async fn http_network_fetch(
     let done_sender2 = done_sender.clone();
     let done_sender3 = done_sender.clone();
     let cancellation_listener2 = cancellation_listener.clone();
+    let cancellation_listener3 = cancellation_listener.clone();
     let timing_ptr2 = fetch_params.timing_info.clone();
     let timing_ptr3 = fetch_params.timing_info.clone();
     let url1 = request.url();
@@ -2650,6 +2651,15 @@ async fn http_network_fetch(
     spawn_task(
         response_stream
             .into_body()
+            .and_then(move |chunk| {
+                let listener = cancellation_listener3.clone();
+                async move {
+                    while listener.is_held() && !listener.cancelled() {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    Ok(chunk)
+                }
+            })
             .try_fold(response_body, move |response_body_accumulator, chunk| {
                 if cancellation_listener.cancelled() {
                     *response_body_accumulator.lock() = ResponseBody::Done(vec![]);

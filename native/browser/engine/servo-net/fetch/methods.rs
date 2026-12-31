@@ -126,6 +126,7 @@ pub struct CancellationListener {
     cancelled: AtomicBool,
     /// Whether this became a download, which goes on without the page.
     is_detached: AtomicBool,
+    is_held: AtomicBool,
 }
 
 impl CancellationListener {
@@ -145,6 +146,14 @@ impl CancellationListener {
 
     pub(crate) fn detach(&self) {
         self.is_detached.store(true, Ordering::Relaxed)
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.is_held.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn hold(&self, is_held: bool) {
+        self.is_held.store(is_held, Ordering::Relaxed)
     }
 
     pub(crate) fn cancel_detached(&self) {

@@ -23,7 +23,7 @@ use net_traits::response::{Response, ResponseBody};
 use net_traits::{FetchTaskTarget, LoadContext, ResourceFetchTiming};
 use servo_base::id::WebViewId;
 use servo_url::ServoUrl;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::fetch::methods::{Data, DoneChannel, FetchContext, Target, fetch};
 
@@ -50,6 +50,9 @@ pub trait Sink: Send {
     /// Returns false when no more is wanted.
     fn write(&mut self, bytes: &[u8]) -> bool;
     fn is_wanted(&self) -> bool;
+    fn is_waiting(&self) -> bool {
+        false
+    }
     /// Everything has arrived, or something went wrong.
     fn finish(self: Box<Self>, result: Result<(), String>);
 }
@@ -177,6 +180,15 @@ pub(crate) async fn run(
         context.cancellation_listener.cancel_detached();
         return empty;
     };
+    context.cancellation_listener.hold(true);
+    while sink.is_waiting() {
+        sleep(LOOK / 5).await;
+    }
+    context.cancellation_listener.hold(false);
+    if !sink.is_wanted() {
+        context.cancellation_listener.cancel_detached();
+        return empty;
+    }
 
     let Some((_, receiver)) = done_chan else {
         // Such as the content of a `data:` address.

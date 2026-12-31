@@ -222,7 +222,7 @@ mod tests {
     use super::*;
     use net_traits::blob_url_store::UrlWithBlobClaim;
     use net_traits::request::{Referrer, RequestBuilder};
-    use servo_url::ServoUrl;
+    use servo::ServoUrl;
 
     #[test]
     fn public_page_cannot_fetch_a_local_favicon() {

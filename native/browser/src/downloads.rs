@@ -27,10 +27,17 @@ const UNFINISHED: &str = "part";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
+    Asking,
     Running,
     Done,
     Stopped,
     Failed(Problem),
+}
+
+impl State {
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::Asking | Self::Running)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +82,15 @@ pub struct Item {
     pub extension: Option<(String, String)>,
     /// Whether an extension has deleted the file.
     pub is_removed: bool,
+}
+
+impl Item {
+    pub fn site(&self) -> String {
+        match url::Url::parse(&self.url).map(|url| url.origin()) {
+            Ok(url::Origin::Tuple(_, host, _)) => host.to_string(),
+            _ => "this page".into(),
+        }
+    }
 }
 
 /// How to save something that did not come from a page.
@@ -186,7 +202,12 @@ impl Downloads {
     }
 
     #[cfg(windows)]
-    pub fn observe_web(&self, url: url::Url, path: PathBuf, length: Option<u64>) -> u64 {
+    pub fn ask_web_view(
+        &self,
+        url: url::Url,
+        path: PathBuf,
+        length: Option<u64>,
+    ) -> Option<u64> {
         let download = Download {
             url: url.into(),
             webview: None,
@@ -196,7 +217,8 @@ impl Downloads {
             mime_type: None,
             length,
         };
-        self.add(&download, None, path, State::Running)
+        self.may_ask_web(&download)
+            .then(|| self.add(&download, None, path, State::Asking))
     }
 
     #[cfg(windows)]
@@ -239,17 +261,65 @@ impl Downloads {
     /// The network's thread notices, and removes the file.
     pub fn stop(&self, id: u64) {
         self.change(id, |item| {
-            if item.state == State::Running {
+            if item.state.is_active() {
                 item.state = State::Stopped;
                 item.ended = Some(SystemTime::now());
             }
         });
     }
 
+    pub fn answer(&self, id: u64, is_allowed: bool) {
+        if !is_allowed {
+            return self.stop(id);
+        }
+        self.change(id, |item| {
+            if item.state == State::Asking {
+                item.state = State::Running;
+            }
+        });
+    }
+
+    pub fn is_asking(&self) -> bool {
+        let shared = self.shared();
+        shared.items.iter().any(|item| item.state == State::Asking)
+    }
+
+    #[cfg(windows)]
+    pub fn is_waiting(&self, id: u64) -> bool {
+        self.state(id) == Some(State::Asking)
+    }
+
+    fn state(&self, id: u64) -> Option<State> {
+        let shared = self.shared();
+        let mut items = shared.items.iter();
+        items.find(|item| item.id == id).map(|item| item.state.clone())
+    }
+
+    fn ask(&self, download: &Download) -> Question {
+        let name = file_name(download);
+        let path = self.folder().join(&name);
+        Question {
+            downloads: self.clone(),
+            id: self.add(download, None, path, State::Asking),
+            name,
+            address: download.url.to_string(),
+        }
+    }
+
+    fn may_ask_web(&self, download: &Download) -> bool {
+        // The clicks in such a page are not known here.
+        let is_recent = |item: &Item| item.started.elapsed().is_ok_and(|age| age < INPUT_LIMIT);
+        let recent = self.items().iter().filter(|item| is_recent(item)).count();
+        if recent == MOST_AT_ONCE as usize {
+            self.failed(download, Wish::default(), Problem::Unasked);
+        }
+        recent < MOST_AT_ONCE as usize
+    }
+
     /// Forgets some that are not running any more. The files stay.
     pub fn forget(&self, ids: &[u64]) {
         let mut shared = self.shared();
-        (shared.items).retain(|item| item.state == State::Running || !ids.contains(&item.id));
+        (shared.items).retain(|item| item.state.is_active() || !ids.contains(&item.id));
         shared.changed();
         drop(shared);
         self.waker.wake();
@@ -277,7 +347,7 @@ impl Downloads {
     /// Forgets what is not running any more. The files stay.
     pub fn clear(&self) {
         let mut shared = self.shared();
-        shared.items.retain(|item| item.state == State::Running);
+        shared.items.retain(|item| item.state.is_active());
         shared.changed();
     }
 
@@ -285,7 +355,9 @@ impl Downloads {
     pub fn close(&self) {
         let mut shared = self.shared();
         for item in &mut shared.items {
-            if item.state == State::Running {
+            if item.state == State::Asking {
+                item.state = State::Stopped;
+            } else if item.state == State::Running {
                 item.state = State::Stopped;
                 let _ = std::fs::remove_file(unfinished(&item.path));
             }
@@ -305,7 +377,7 @@ impl Downloads {
     pub fn is_running(&self, id: u64) -> bool {
         let shared = self.shared();
         let mut items = shared.items.iter();
-        items.any(|item| item.id == id && item.state == State::Running)
+        items.any(|item| item.id == id && item.state.is_active())
     }
 
     fn allowed(&self, is_in_frame: bool) -> Permission {
@@ -393,7 +465,7 @@ impl Downloads {
             mime_type: download.mime_type.clone(),
             received: 0,
             length: download.length,
-            ended: (state != State::Running).then_some(now),
+            ended: (!state.is_active()).then_some(now),
             state,
             started: now,
             extension,
@@ -415,13 +487,13 @@ pub struct WebFile {
 
 impl Downloads {
     /// Lists a file and keeps its place. None if there can be none.
-    pub fn begin_web(
+    pub fn ask_web(
         &self,
         url: &url::Url,
         name: &str,
         mime_type: Option<String>,
         length: Option<u64>,
-    ) -> Option<WebFile> {
+    ) -> Option<Question> {
         let download = Download {
             url: url.clone().into(),
             webview: None,
@@ -431,37 +503,111 @@ impl Downloads {
             mime_type,
             length,
         };
-        // The clicks in such a page are not known here.
-        let is_recent = |item: &Item| item.started.elapsed().is_ok_and(|age| age < INPUT_LIMIT);
-        let recent = self.items().iter().filter(|item| is_recent(item)).count();
-        if recent >= MOST_AT_ONCE as usize {
-            if recent == MOST_AT_ONCE as usize {
-                self.failed(&download, Wish::default(), Problem::Unasked);
-            }
+        self.may_ask_web(&download).then(|| self.ask(&download))
+    }
+}
+
+pub struct Question {
+    downloads: Downloads,
+    id: u64,
+    name: String,
+    address: String,
+}
+
+impl Question {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.downloads.state(self.id) == Some(State::Asking)
+    }
+
+    fn open(&self) -> Option<Saving> {
+        if self.downloads.state(self.id) != Some(State::Running) {
             return None;
         }
-        let folder = self.folder();
-        let name = file_name(&download);
-        let opened = std::fs::create_dir_all(&folder).and_then(|()| create(&folder, &name, false));
-        let (path, _) = match opened {
-            Ok(opened) => opened,
-            Err(error) => {
-                self.failed(&download, Wish::default(), describe(&error));
-                return None;
+        let folder = self.downloads.folder();
+        let opened =
+            std::fs::create_dir_all(&folder).and_then(|()| create(&folder, &self.name, false));
+        match opened {
+            Ok((path, file)) => {
+                self.downloads.change(self.id, |item| {
+                    item.name = name_of(&path);
+                    item.path = path.clone();
+                });
+                Some(Saving {
+                    downloads: self.downloads.clone(),
+                    id: self.id,
+                    path,
+                    replaces: false,
+                    file: Some(file),
+                    received: 0,
+                    told_at: Instant::now(),
+                    address: self.address.clone(),
+                })
             }
-        };
-        let id = self.add(&download, None, path.clone(), State::Running);
-        let saving = Saving {
-            downloads: self.clone(),
-            id,
-            path,
-            replaces: false,
-            file: None,
-            received: 0,
-            told_at: Instant::now(),
-            address: url.to_string(),
-        };
+            Err(error) => {
+                self.downloads.change(self.id, |item| {
+                    item.state = State::Failed(describe(&error));
+                    item.ended = Some(SystemTime::now());
+                });
+                None
+            }
+        }
+    }
+
+    pub fn web_file(&self) -> Option<WebFile> {
+        let mut saving = self.open()?;
+        saving.file = None;
         Some(WebFile { saving, is_told: false })
+    }
+}
+
+impl Drop for Question {
+    fn drop(&mut self) {
+        if self.is_waiting() {
+            self.downloads.stop(self.id);
+        }
+    }
+}
+
+struct Asked {
+    question: Question,
+    saving: Option<Saving>,
+}
+
+impl Asked {
+    fn saving(&mut self) -> Option<&mut Saving> {
+        if self.saving.is_none() {
+            self.saving = self.question.open();
+        }
+        self.saving.as_mut()
+    }
+}
+
+impl Sink for Asked {
+    fn write(&mut self, bytes: &[u8]) -> bool {
+        self.saving().is_some_and(|saving| saving.write(bytes))
+    }
+
+    fn is_wanted(&self) -> bool {
+        self.question.downloads.is_running(self.question.id)
+    }
+
+    fn is_waiting(&self) -> bool {
+        self.question.is_waiting()
+    }
+
+    fn finish(mut self: Box<Self>, result: Result<(), String>) {
+        self.saving();
+        if let Some(saving) = self.saving.take() {
+            Box::new(saving).finish(result);
+        }
     }
 }
 
@@ -510,7 +656,10 @@ impl WebFile {
 impl DownloadHandler for Downloads {
     fn start(&self, download: Download) -> Option<Box<dyn Sink>> {
         match self.allowed(download.is_in_frame) {
-            Permission::Given => self.begin(download, Wish::default()).1,
+            Permission::Given => Some(Box::new(Asked {
+                question: self.ask(&download),
+                saving: None,
+            })),
             Permission::Refused => None,
             Permission::RefusedAloud => {
                 self.failed(&download, Wish::default(), Problem::Unasked);
@@ -1177,6 +1326,48 @@ mod tests {
         );
         downloads.note_input();
         assert_eq!([start(true), start(false)], [true, true]);
+        assert!(!folder.exists());
+        assert!(!downloads.is_asking());
+    }
+
+    #[test]
+    fn nothing_is_saved_without_a_yes() {
+        let folder = std::env::temp_dir().join(format!("ask-download-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let downloads = Downloads::new(folder.clone(), Arc::new(Nobody));
+        downloads.note_input();
+        let start = || downloads.start(download("https://a.test/a.txt", "")).unwrap();
+
+        let mut refused = start();
+        assert!(refused.is_waiting() && refused.is_wanted());
+        assert!(!refused.write(b"early") && !folder.exists());
+        downloads.answer(1, false);
+        assert!(!refused.is_waiting() && !refused.is_wanted() && !refused.write(b"late"));
+        refused.finish(Ok(()));
+        downloads.answer(1, true);
+        assert!(!folder.exists());
+        assert_eq!(downloads.items()[0].state, State::Stopped);
+        assert_eq!(downloads.items()[0].site(), "a.test");
+
+        let empty = start();
+        downloads.answer(2, true);
+        assert!(!empty.is_waiting() && empty.is_wanted());
+        empty.finish(Ok(()));
+        assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"");
+
+        let url = url::Url::parse("https://a.test/b.txt").unwrap();
+        let question = downloads.ask_web(&url, "b.txt", None, None).unwrap();
+        assert!(question.is_waiting() && question.web_file().is_none());
+        downloads.answer(question.id(), true);
+        let file = question.web_file().unwrap();
+        std::fs::write(file.place(), "web").unwrap();
+        file.finish(Ok(()));
+        assert_eq!(std::fs::read(folder.join("b.txt")).unwrap(), b"web");
+
+        std::fs::write(folder.join("b.txt.part"), "mine").unwrap();
+        let question = downloads.ask_web(&url, "b.txt", None, None).unwrap();
+        drop(question);
+        assert!(folder.join("b.txt.part").exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -1185,7 +1376,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("downloads-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let downloads = Downloads::new(folder.clone(), Arc::new(Nobody));
-        let start = |name| downloads.start(download("https://a.test/a.txt", name));
+        let start = |name| {
+            let sink = downloads.start(download("https://a.test/a.txt", name))?;
+            downloads.answer(downloads.items().last().unwrap().id, true);
+            Some(sink)
+        };
         let files = || {
             let mut files: Vec<_> = std::fs::read_dir(&folder)
                 .unwrap()

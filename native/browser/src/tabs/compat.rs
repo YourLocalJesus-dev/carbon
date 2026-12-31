@@ -319,6 +319,8 @@ impl Tabs {
     pub(crate) fn update_compat(&self) -> Option<BrowserCommand> {
         #[cfg(windows)]
         page::cancel_stopped();
+        #[cfg(not(target_os = "macos"))]
+        page::answer_downloads();
         let link = self
             .tabs
             .borrow_mut()

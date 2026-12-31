@@ -4,7 +4,7 @@ use super::{Answer, Bounds, State, blocking, is_web, may_close, wake};
 use crate::tabs::shortcuts::{BrowserCommand, PageCommand};
 use crate::window::Window;
 #[cfg(target_os = "linux")]
-pub(crate) use os::{arm, event_loop, pump};
+pub(crate) use os::{answer_downloads, arm, event_loop, pump};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -370,10 +370,9 @@ impl Page {
     ) {
         let answer = answer.cloned();
         self.with(|view| {
-            let mut initiator = initiator;
             view.evaluate_script_with_callback(script, move |text| {
                 if let Some(answer) = &answer {
-                    answer.set_with_initiator(text, initiator.take());
+                    answer.set_with_initiator(text, initiator.clone());
                     wake();
                 }
             })
@@ -402,7 +401,7 @@ mod os {
     use super::*;
     use crate::browser::Wake;
     use gtk::{gdk, glib, prelude::*};
-    use carbon::downloads::WebFile;
+    use carbon::downloads::{Question, WebFile};
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixStream;
@@ -780,6 +779,30 @@ mod os {
         builder
     }
 
+    type Waiting = (Question, webkit2gtk::Download, Rc<RefCell<Option<WebFile>>>);
+
+    thread_local! {
+        static ASKED: RefCell<Vec<Waiting>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(crate) fn answer_downloads() {
+        let answered: Vec<_> = ASKED.with_borrow_mut(|asked| {
+            asked.extract_if(.., |(question, ..)| !question.is_waiting()).collect()
+        });
+        for (question, download, file) in answered {
+            match question.web_file() {
+                Some(begun) => {
+                    // The place is taken already, by an empty file.
+                    download.set_allow_overwrite(true);
+                    let place = glib::filename_to_uri(begun.place(), None);
+                    file.replace(Some(begun));
+                    download.set_destination(place.as_deref().unwrap_or_default());
+                }
+                None => download.cancel(),
+            }
+        }
+    }
+
     /// Lists what the pages of a context save.
     fn save_downloads(context: &webkit2gtk::WebContext) {
         use glib::gobject_ffi::{G_SIGNAL_MATCH_ID, g_signal_handler_disconnect, g_signal_handler_find, g_signal_lookup};
@@ -813,19 +836,14 @@ mod os {
                 let url = download.request().and_then(|request| request.uri());
                 let length = response.as_ref().map(|response| response.content_length());
                 let mime_type = response.and_then(|response| response.mime_type());
-                let begun = url.and_then(|url| Url::parse(&url).ok()).and_then(|url| {
+                let asked = url.and_then(|url| Url::parse(&url).ok()).and_then(|url| {
                     let length = length.filter(|length| *length > 0);
-                    super::super::downloads()?.begin_web(&url, name, mime_type.map(Into::into), length)
+                    super::super::downloads()?.ask_web(&url, name, mime_type.map(Into::into), length)
                 });
-                match begun {
-                    Some(begun) => {
-                        // The place is taken already, by an empty file.
-                        download.set_allow_overwrite(true);
-                        let place = begun.place();
-                        let place = glib::filename_to_uri(&place, None);
-                        download.set_destination(place.as_deref().unwrap_or_default());
-                        own.replace(Some(begun));
-                    }
+                match asked {
+                    Some(question) => ASKED.with_borrow_mut(|asked| {
+                        asked.push((question, download.clone(), own.clone()));
+                    }),
                     None => download.cancel(),
                 }
                 true
@@ -839,7 +857,10 @@ mod os {
                 }
             });
             let own = file.clone();
-            download.connect_failed(move |_, error| {
+            download.connect_failed(move |download, error| {
+                let _ended: Vec<_> = ASKED.with_borrow_mut(|asked| {
+                    asked.extract_if(.., |(_, other, _)| other == download).collect()
+                });
                 let failed = own.take();
                 if let Some(failed) = failed {
                     failed.finish(Err(error.message().to_owned()));
@@ -1007,6 +1028,43 @@ mod os {
         KEYS.set(monitor);
     }
 
+    fn may_download(url: &Url, name: &str) -> bool {
+        use std::ffi::c_void;
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFUserNotificationDisplayAlert(
+                timeout: f64,
+                flags: usize,
+                icon: *const c_void,
+                sound: *const c_void,
+                localization: *const c_void,
+                header: *const c_void,
+                message: *const c_void,
+                default: *const c_void,
+                alternate: *const c_void,
+                other: *const c_void,
+                response: *mut usize,
+            ) -> i32;
+        }
+        let site = match url.origin() {
+            url::Origin::Tuple(_, host, _) => host.to_string(),
+            _ => "This page".into(),
+        };
+        let header = NSString::from_str("Save this download?");
+        let message = NSString::from_str(&format!("{site} wants to save \u{201c}{name}\u{201d}."));
+        let (cancel, save) = (NSString::from_str("Cancel"), NSString::from_str("Save"));
+        let text = |text: &Retained<NSString>| Retained::as_ptr(text).cast::<c_void>();
+        let none = std::ptr::null();
+        let mut response = 0;
+        let result = unsafe {
+            CFUserNotificationDisplayAlert(
+                60.0, 2, none, none, none, text(&header), text(&message), text(&cancel),
+                text(&save), none, &mut response,
+            )
+        };
+        result == 0 && response & 3 == 1
+    }
+
     /// Lists what pages save. The files are named by where they go.
     pub(super) fn with_downloads(builder: WebViewBuilder) -> WebViewBuilder {
         thread_local! {
@@ -1016,7 +1074,10 @@ mod os {
             .with_download_started_handler(|url, place| {
                 let name = place.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let begun = Url::parse(&url).ok().and_then(|url| {
-                    super::super::downloads()?.begin_web(&url, &name, None, None)
+                    let downloads = super::super::downloads()?;
+                    let question = downloads.ask_web(&url, &name, None, None)?;
+                    downloads.answer(question.id(), may_download(&url, question.name()));
+                    question.web_file()
                 });
                 let Some(begun) = begun else { return false };
                 *place = begun.place();
