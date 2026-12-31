@@ -14,9 +14,9 @@ When a web page has focus, use Ctrl+L, Ctrl+K, Ctrl+E or F6 for the address bar.
 
 Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge WebView2 Runtime by default, including YouTube and TechFoundry. It draws the whole page inside Carbon's Rust window. The tabs, address bar and new tab page remain native. The runtime is a separate prerequisite and isn't bundled in the installer. Local files, measurement and PDF export still use Servo.
 
-Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
+Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. New address-bar navigations use the engine selected in **Settings → Default web engine** (Ctrl+,). Choose Servo to try it across sites. Existing pages keep their engine until navigation. The two engines have separate site data. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
 
-Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. The default rest delay is five minutes. On Windows, at six or more tabs the first check for older background web views moves to 45 seconds. The two most recently left web views keep their normal delay. Setting `sleep_after_minutes` explicitly overrides this policy, including zero to disable resting. Eligible tabs release their controller and reload at the saved scroll position on selection. A reload can lose transient page state. The checks look for common risks such as forms, media, frames and session storage. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. The default rest delay is five minutes. With Automatic selected on Windows, older WebView2 tabs get their first check after 90 seconds at 4–5 tabs, 45 seconds at 6–7 tabs and 30 seconds at 8 or more. The most recently left web view keeps its five-minute delay. Click **Background tabs** in Settings to cycle through Automatic, 1, 5 or 15 minutes and Never. Setting `sleep_after_minutes` explicitly overrides this policy, including zero to disable resting. Eligible tabs release their controller and reload at the saved scroll position on selection. A reload can lose transient page state. The checks look for common risks such as forms, media, frames and session storage. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
@@ -52,16 +52,21 @@ The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X 
 
 `native/tests/smoke.py` tries a finished build on any of the three systems in about a minute.
 
-## Preview 7 checks on Windows
+## Preview 8 checks on Windows
+
+Open `carbon://settings` with Ctrl+, and `carbon://bookmarks` with Ctrl+Shift+O. Both pages use the same native drawing code as History and Downloads. Ctrl+F searches the current page. Use Page Up and Page Down for more results. The Bookmarks page covers the bar and other bookmarks, including nested folders. Select **Edit** to change a bookmark. The page offers Undo when available.
+
+The preferences check changes two settings in a temporary profile, opens a nested bookmark after restarting with Servo, and verifies that WebView2 startup pages load on demand. It sends clicks directly to the test window. Leave its window size and layout unchanged while it runs.
 
 Run from the repository root after a release build. Each check uses a disposable profile. The page test serves a local attachment with a unique filename and removes its test file from the default Downloads folder after checking the bytes.
 
 ```powershell
+python -B native/tests/preferences.py .local/target/release/carbon-native.exe
 python -B native/tests/library.py .local/target/release/carbon-native.exe
 python -B native/tests/webview_memory.py .local/target/release/carbon-native.exe --defaults --measure
 ```
 
-Use `--keys` with the page test for foreground shortcut checks. The memory check opens nine synthetic local pages and measures the process tree after loading and again 70 seconds later. It reports private working set, private committed bytes and process count. Without `--measure`, it uses keyboard input to check scroll restoration, a draft and session storage. Keep the test browser in front during keyboard tests.
+Use `--keys` with the page test for foreground shortcut checks. The memory check opens nine synthetic local pages and measures the process tree after loading and again 70 seconds later. It reports private working set, private committed bytes and process count. It samples the CPU time of those processes over 12 seconds as a percentage of one logical core. Omit `--measure` to also check scroll restoration, a draft and session storage. The memory test selects tabs in its own window. Keep the original horizontal layout during this check.
 
 ### Local nine-tab measurements
 
@@ -70,6 +75,19 @@ Use `--keys` with the page test for foreground shortcut checks. The memory check
 | Preview 6 | 294 / 288 MiB | 753 / 755 MiB | 15 → 15 |
 | Preview 7 first build | 259 / 273 MiB | 761 / 511 MiB | 15 → 9 |
 | Preview 7 revised build | 247 / 175 MiB | 745 / 494 MiB | 15 → 9 |
+
+### Preview 8 comparison on the same Windows PC
+
+| Build | Private working set after load / after 70 s | Private committed after load / after 70 s | Processes | Idle CPU, one core |
+|---|---|---|---|---|
+| Preview 7 baseline | 262 / 246 MiB | 764 / 511 MiB | 15 → 9 | 0.64% |
+| Preview 8, run 1 | 262 / 169 MiB | 754 / 509 MiB | 15 → 9 | 1.41% |
+| Preview 8, run 2 | 260 / 167 MiB | 763 / 509 MiB | 15 → 9 | 1.16% |
+| Preview 8, run 3 (updated restore check) | 273 / 170 MiB | 774 / 509 MiB | 15 → 9 | 0.64% |
+
+Private RAM was lower across these Preview 8 samples. Committed memory and process counts were similar. Idle CPU was higher in the first two runs and matched the baseline in the third. Carbon's main process accounted for 0.13% of one core in the second sample and rounded to 0.00% in the third. The measurements do not show an overall CPU improvement.
+
+The first restore check waited for a scroll event at exactly 700 CSS pixels and timed out. Run 3 used an updated test page that reports the final scroll position after loading, with a one-pixel tolerance for display scaling. It also checks that the draft and session-storage pages kept the same document and data. These checks passed with the automatic timer and in a separate run with an explicit 30-second timer. The latter used a different 45-second measurement window (239 MiB private working set, 493 MiB committed and 4.00% idle CPU).
 
 These are individual runs of the local fixture above. Windows can move memory between RAM and disk, so the working set varies substantially. The process count and committed memory were more consistent. This measures the tradeoff of releasing idle web views earlier. Returning to a released tab requires reloading it. No YouTube or real-world speed improvement is established by this test.
 

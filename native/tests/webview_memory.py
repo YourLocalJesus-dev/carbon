@@ -1,9 +1,9 @@
 """Measure resting tabs in WebView2 on Windows, and check that nothing is lost:
 python -B native/tests/webview_memory.py PROGRAM [--measure] [--defaults]
 
-Opens small pages of its own in a new profile, and presses keys in the window that is in front, so
-leave the computer alone meanwhile. With --measure it only prints numbers, for older builds."""
-import ctypes
+Opens local pages in a new profile. The optional --measure flag skips the restore checks.
+Leave the test window at its default layout."""
+from window_fixture import select_tab, window
 import http.server
 import json
 import os
@@ -20,7 +20,8 @@ PAGE = """<!doctype html><title>%(name)s</title><body style="height:5000px"><h1>
 // Like the data and pictures of an ordinary page.
 const data = Array.from({length: 40}, (_, n) => new Float64Array(1 << 16).fill(n + 0.5));
 const say = (what) => fetch("/say", {method: "POST", body: JSON.stringify(
-    {page: "%(name)s", what, y: scrollY, text: field.value, state: document.visibilityState})});
+    {page: "%(name)s", what, y: scrollY, text: field.value, state: document.visibilityState,
+     mark, stored: "%(name)s" === "stored" ? sessionStorage.step : null})});
 const mark = Math.random();
 document.addEventListener("visibilitychange", () => say("visibility"));
 addEventListener("scroll", () => say("scroll"));
@@ -28,6 +29,7 @@ onload = () => {
     if ("%(name)s" === "draft") field.value = "unsent";
     if ("%(name)s" === "stored") sessionStorage.step = "2";
     say("open");
+    setTimeout(() => say("settled"), 1200);
     if (location.search === "?first") { history.replaceState(null, "", location.pathname); scrollTo(0, 700); }
 };
 </script>"""
@@ -53,15 +55,18 @@ class Site(http.server.BaseHTTPRequestHandler):
 
 
 def wait(page, what, check=lambda _: True, seconds=30):
+    last = None
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
             event = said.get(timeout=max(0.01, end - time.monotonic()))
         except queue.Empty:
             break
+        if event["page"] == page:
+            last = event
         if event["page"] == page and event["what"] == what and check(event):
             return event
-    raise AssertionError(f"{page} never said {what!r}")
+    raise AssertionError(f"{page} never said {what!r}, last report {last}")
 
 
 def memory(main):
@@ -84,13 +89,28 @@ def memory(main):
     return in_memory, reserved, int(answer[2])
 
 
-def press(number):
-    """Ctrl and a digit, which chooses a tab."""
-    keys = (0x11, 0x30 + number)
-    for key in keys:
-        ctypes.windll.user32.keybd_event(key, 0, 0, 0)
-    for key in reversed(keys):
-        ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+def idle_cpu(pid):
+    """Measure CPU seconds for the same processes over a quiet 12-second interval."""
+    script = f"""
+        $rows = Get-CimInstance Win32_Process -Filter "Name='carbon-native.exe' OR Name='msedgewebview2.exe'"
+        $ids = @({pid})
+        do {{
+            $new = @($rows | Where-Object {{ $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids }} | Select-Object -ExpandProperty ProcessId)
+            $ids += $new
+        }} while ($new.Count)
+        $procs = @(Get-Process -Id $ids -ErrorAction Stop)
+        $before = ($procs | Measure-Object CPU -Sum).Sum
+        $parent = (Get-Process -Id {pid}).CPU
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        Start-Sleep -Seconds 12
+        $after = (Get-Process -Id $ids -ErrorAction Stop | Measure-Object CPU -Sum).Sum
+        $factor = 100 / $watch.Elapsed.TotalSeconds
+        ($after - $before) * $factor
+        ((Get-Process -Id {pid}).CPU - $parent) * $factor
+    """
+    value = subprocess.check_output(["powershell", "-NoProfile", "-Command", script], text=True)
+    total, parent = map(float, value.replace(",", ".").split())
+    print(f"Idle CPU (12 s): {total:.2f}% of one core ({parent:.2f}% in the main process)", flush=True)
 
 
 def main():
@@ -108,6 +128,7 @@ def main():
         env = {**os.environ, "LOCALAPPDATA": folder}
         process = None
         try:
+            marks = {}
             for index, name in enumerate(names):
                 # Sites of their own, which get processes of their own.
                 address = f"http://{name}.localhost:{server.server_port}/{name}?first"
@@ -116,7 +137,7 @@ def main():
                     subprocess.run(command, env=env, timeout=30, check=True)
                 else:
                     process = subprocess.Popen(command, env=env)
-                wait(name, "open")
+                marks[name] = wait(name, "open")["mark"]
             time.sleep(4)
             before = memory(process.pid)
             time.sleep(70 if defaults else 45)
@@ -124,17 +145,24 @@ def main():
             for when, (in_memory, reserved, processes) in ("open", before), ("resting", after):
                 print(f"{len(names)} tabs, {when}: {in_memory:.0f} MiB in memory, {reserved:.0f} MiB "
                       f"reserved, {processes} processes", flush=True)
+            idle_cpu(process.pid)
             if only_measure:
                 return
             assert after[2] <= before[2] - PLAIN + 1, "resting tabs still have their processes"
-            press(1)
-            wait("plain1", "open")
-            wait("plain1", "scroll", lambda event: event["y"] == 700)
+            handle = window(process, "shown - Carbon Native")
+            select_tab(handle, 1, len(names))
+            assert wait("plain1", "open")["mark"] != marks["plain1"]
+            # At fractional display scales, scroll positions can land between CSS pixels.
+            event = wait("plain1", "settled")
+            assert abs(event["y"] - 700) <= 1, event
             print("a tab that was closed comes back to where it was", flush=True)
             for number, name, text in (7, "draft", "unsent"), (8, "stored", ""):
-                press(number)
+                select_tab(handle, number, len(names))
                 event = wait(name, "visibility", lambda event: event["state"] == "visible")
-                assert event["text"] == text and event["y"] == 700, event
+                assert event["mark"] == marks[name], event
+                assert event["text"] == text and abs(event["y"] - 700) <= 1, event
+                if name == "stored":
+                    assert event["stored"] == "2", event
             print("tabs that would lose something were kept", flush=True)
             assert process.poll() is None
             print("PASS")

@@ -4,19 +4,23 @@ Carbon Native is the only supported build in this repository. It is a browser wi
 
 The [Rust workspace](native/browser/) is included in this repository. Building Carbon does not clone another browser. See the [source and license notices](docs/notices/SOURCE.txt) for its origins.
 
-## Preview 7 development on Windows
+## Preview 8 development on Windows
 
-To try this work, build the workspace and open **Open Carbon Native.cmd**. The published Preview 6 installer does not contain these changes.
+To try this work, build the workspace and open **Open Carbon Native.cmd**. The Preview 7 installer does not include the new Settings and Bookmarks pages.
 
 | Shortcut | Page | What to do |
 |---|---|---|
+| Ctrl+, | `carbon://settings` | Change the search engine, web engine, background tab timer, tab layout and other preferences |
+| Ctrl+Shift+O | `carbon://bookmarks` | Find a saved page by title, address or folder. Click to open it or choose Edit to move, rename or remove it. Ctrl+D saves the current website. |
 | Ctrl+H | `carbon://history` | Search recent visits by title or URL, reopen a page, remove a URL or manage history |
 | Ctrl+J | `carbon://downloads` | Check downloads from this session, cancel a transfer or select a completed file to show it in Explorer |
-| Ctrl+F | Either page | Focus search. Escape clears the query. Page Up and Page Down move through results. |
+| Ctrl+F | Any of these pages | Focus search. Escape clears the query. Page Up and Page Down move through results. |
 
 These tabs use Carbon’s Rust drawing code. No website, WebView2 controller or Servo document is created for them. History reads one page at a time from local SQLite storage and groups repeated visits by URL. Removing a download entry leaves the file on disk. Windows continues to handle WebView2 download prompts and file selection.
 
-WebView2 remains the Windows default for ordinary sites. Use Ctrl+Shift+E on a site to try the alternative Servo renderer. The next step toward greater engine independence is to test more sites in Servo before changing routing defaults.
+WebView2 remains the Windows default for ordinary sites. To try Servo for new sites, open **Settings** and select **Default web engine**. Select it again to switch back. Servo is experimental and some websites may fail to load or play video. **Ctrl+Shift+E** reloads just the current site in the other engine. Save forms before switching.
+
+When several startup pages are configured, Carbon loads the first and waits until you select each remaining tab. **Background tabs** controls when Carbon can release idle pages. Returning to a released page reloads it. See the [Windows test instructions and measurements](native/README.md#preview-8-checks-on-windows).
 
 ## Install
 
