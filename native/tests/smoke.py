@@ -158,12 +158,12 @@ def check(process, program, site, env, folder, report):
     print(f"ads are blocked, {time.monotonic() - started:.0f} s after the first page", flush=True)
     photo(report / "blocked.png")
     page("saving", "?save")
-    until("the download", lambda: list(folder.rglob("report.bin")), 30)
-    time.sleep(1)
+    until("asking for the file", lambda: "/file" in asked, 30)
+    time.sleep(4)
     photo(report / "download.png")
     files = list(folder.rglob("report*"))
-    assert len(files) == 1 and files[0].stat().st_size == 300_000, files
-    print("a download arrives whole", flush=True)
+    assert not files, files
+    print("a download waits for an answer", flush=True)
     assert process.poll() is None, "the browser has stopped"
     print("PASS")
 

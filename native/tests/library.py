@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             ctrl("W")
         time.sleep(1)
         assert process.poll() is None
-        assert (Path.home()/"Downloads"/name).read_bytes() == payload, "Test download missing from default Downloads folder"
+        assert not (Path.home()/"Downloads"/name).exists(), "Test download was saved without an answer"
         print("PASS library", "shortcuts" if keys else "routes", "and recorded visit")
     finally:
         process.terminate()
