@@ -318,7 +318,7 @@ impl StartPage {
             (left, (layout.note + 14.0) * scale),
             colors.faint,
         );
-        canvas.finish();
+        canvas.finish_static();
     }
 }
 

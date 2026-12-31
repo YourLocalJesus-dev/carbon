@@ -135,6 +135,7 @@ impl Browser {
 
     /// Keeps the settings, except in private windows, and has the other windows take them over.
     pub(super) fn save_settings(&self) {
+        self.invalidate_preferences();
         self.shared.settings_from.set(Some(self.id));
         if let Some(data) = &self.data
             && let Err(error) = self.settings.save(data)

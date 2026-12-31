@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use url::Url;
 use vello_cpu::Pixmap;
 
@@ -32,6 +33,7 @@ const FIND_ICON: &str = r#"(() => {
 })()"#;
 
 thread_local! {
+    static PREFER_SERVO: Cell<bool> = const { Cell::new(false) };
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     static WAKER: RefCell<Option<Box<dyn servo::EventLoopWaker>>> = const { RefCell::new(None) };
     static DOWNLOADS: RefCell<Option<Downloads>> = const { RefCell::new(None) };
@@ -72,7 +74,7 @@ fn waker() -> Option<Box<dyn servo::EventLoopWaker>> {
 }
 
 pub(super) fn matches(url: &Url) -> bool {
-    ENABLED.with(Cell::get) && is_web(url)
+    ENABLED.with(Cell::get) && is_web(url) && !PREFER_SERVO.get()
 }
 
 /// A script that says where the page is scrolled to, or null if closing its web view would lose
@@ -91,19 +93,51 @@ fn is_web(url: &Url) -> bool {
 /// In pixels of the screen: left, top, right and bottom.
 pub(crate) type Bounds = (i32, i32, i32, i32);
 
-/// What a script has said, as JSON. It can come from another thread.
+// Each web view is checked on every browser turn. An empty mailbox must
+// not take a mutex or write to a shared cache line while other tabs animate.
+struct Mailbox<T> {
+    ready: AtomicBool,
+    slot: Mutex<Option<T>>,
+}
+
+impl<T> Default for Mailbox<T> {
+    fn default() -> Self {
+        Self {
+            ready: AtomicBool::new(false),
+            slot: Mutex::new(None),
+        }
+    }
+}
+
+impl<T> Mailbox<T> {
+    fn send(&self, value: T) {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = Some(value);
+        self.ready.store(true, Ordering::Release);
+    }
+
+    fn take(&self) -> Option<T> {
+        if !self.ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.ready.store(false, Ordering::Release);
+        slot.take()
+    }
+}
+
 #[derive(Clone, Default)]
-struct Answer(Arc<Mutex<Option<(String, Option<Url>)>>>);
+struct Answer(Arc<Mailbox<(String, Option<Url>)>>);
 
 impl Answer {
     fn set_with_initiator(&self, text: String, initiator: Option<Url>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((text, initiator));
+        self.0.send((text, initiator));
     }
     fn take(&self) -> Option<String> {
         self.take_with_initiator().map(|(text, _)| text)
     }
     fn take_with_initiator(&self) -> Option<(String, Option<Url>)> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.0.take()
     }
 }
 
@@ -132,7 +166,7 @@ struct State {
     icon: Answer,
     /// Where the icon is from that the tab has or waits for.
     icon_from: RefCell<Option<String>>,
-    picture: Arc<Mutex<Option<Pixmap>>>,
+    picture: Arc<Mailbox<Pixmap>>,
 }
 
 impl State {
@@ -169,7 +203,7 @@ impl State {
                 .get_from(url, &initiator, LARGEST_ICON)
                 .and_then(|bytes| std::panic::catch_unwind(|| picture::from_bytes(&bytes, size)).ok()?);
             if let Some(picture) = picture {
-                *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+                place.send(picture);
                 waker.wake();
             }
         });
@@ -206,6 +240,16 @@ impl Page {
 }
 
 impl Tabs {
+    pub(crate) fn apply_preferences(&self, settings: &crate::settings::Settings) {
+        PREFER_SERVO.set(settings.prefer_servo);
+        self.adaptive_rest.set(cfg!(windows) && settings.sleep_after_minutes.is_none());
+        let delay = match settings.sleep_after_minutes {
+            None => Some(super::SLEEP_AFTER),
+            Some(minutes) => Duration::try_from_secs_f32(minutes * 60.0).ok().filter(|d| !d.is_zero()),
+        };
+        self.sleep_after.set(delay);
+    }
+
     pub(crate) fn enable_webview(enabled: bool, waker: Box<dyn servo::EventLoopWaker>) {
         ENABLED.with(|v| v.set(enabled));
         WAKER.set(Some(waker));
@@ -241,22 +285,16 @@ impl Tabs {
     }
     /// Lets pages rest that nobody has looked at for a while. Returns when to come again.
     pub(super) fn rest_compat(&self, now: Instant, sleep_after: Duration) -> Option<Instant> {
-        // Under tab pressure keep the two most recently used background pages warm.
+        // Keep the most recently used background page warm under tab pressure.
         // Explicit sleep settings always take precedence.
-        let mut warm = [None; 2];
-        let adaptive = self.adaptive_rest.get() && self.count() >= 6;
-        if adaptive {
-            for tab in self.tabs.borrow().iter().filter(|tab| tab.compat.is_some()) {
-                let at = tab.left_at;
-                if at > warm[0] {
-                    warm = [at, warm[0]];
-                } else if at > warm[1] {
-                    warm[1] = at;
-                }
-            }
-        }
+        let tabs = self.tabs.borrow();
+        let adaptive = self.adaptive_rest.get() && tabs.len() >= 4;
+        let warm = if adaptive {
+            tabs.iter().filter(|t| t.compat.is_some()).filter_map(|t| t.left_at).max()
+        } else { None };
+        let first_check = if tabs.len() >= 8 { 30 } else if tabs.len() >= 6 { 45 } else { 90 };
         let mut next: Option<Instant> = None;
-        for tab in self.tabs.borrow().iter() {
+        for tab in tabs.iter() {
             let (Some(left_at), Some(p)) = (tab.left_at, &tab.compat) else {
                 continue;
             };
@@ -265,8 +303,8 @@ impl Tabs {
             }
             // One that plays something or would lose what was typed is asked again later.
             let tried = p.state.tried_to_rest.get();
-            let delay = if adaptive && tried.is_none() && !warm.contains(&Some(left_at)) {
-                sleep_after.min(Duration::from_secs(45))
+            let delay = if adaptive && tried.is_none() && warm != Some(left_at) {
+                sleep_after.min(Duration::from_secs(first_check))
             } else { sleep_after };
             let mut due = tried.map_or(left_at, |tried| tried.max(left_at)) + delay;
             if due <= now {
@@ -298,7 +336,16 @@ impl Tabs {
         let mut fallback = Vec::new();
         let mut recovery = Vec::new();
         for (index, tab) in self.tabs.borrow_mut().iter_mut().enumerate() {
-            let Some(p) = tab.compat.clone() else { continue };
+            let Some(view) = tab.compat.as_ref() else { continue };
+            let state = &view.state;
+            if !state.dirty.get()
+                && !state.may_rest.0.ready.load(Ordering::Acquire)
+                && !state.icon.0.ready.load(Ordering::Acquire)
+                && !state.picture.ready.load(Ordering::Acquire)
+            {
+                continue;
+            }
+            let p = view.clone();
             let state = &p.state;
             if let Some(answer) = state.may_rest.take()
                 && tab.left_at.is_some()
@@ -315,7 +362,7 @@ impl Tabs {
                 }
             }
             state.fetch_icon(icon_size);
-            let picture = state.picture.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let picture = state.picture.take();
             if let Some(picture) = picture {
                 tab.icon = Some(Arc::new(picture));
                 self.is_changed.set(true);

@@ -1,4 +1,6 @@
 //! Internal tabs. Only the visible page owns drawing buffers or a result set.
+mod preferences;
+use super::bookmark_bar::Choice;
 use super::{Browser, Key, KeyEvent, Library, NamedKey, keys};
 use crate::{
     canvas::{Canvas, Color},
@@ -11,6 +13,8 @@ use vello_cpu::kurbo::Rect;
 
 type Visits = Vec<(String, String, i64)>;
 enum Origin {
+    Setting(String, preferences::Action),
+    Bookmark(crate::bookmarks::Place),
     Visit(String),
     File(downloads::Item),
 }
@@ -33,6 +37,7 @@ pub(super) struct Page {
     dirty: bool,
     layout: (f64, f64, f64, winit::window::Theme),
     searching: bool,
+    refresh: std::cell::Cell<bool>,
 }
 
 const TOP: f64 = 130.;
@@ -63,6 +68,15 @@ impl Page {
 }
 
 impl Browser {
+    pub(super) fn invalidate_preferences(&self) {
+        if let Some(p) = &self.library
+            && matches!(p.kind, Library::Settings | Library::Bookmarks)
+        {
+            p.refresh.set(true);
+            self.window.request_redraw();
+        }
+    }
+
     pub(super) fn open_library(&mut self, kind: Library) {
         if self.tabs.is_fullscreen.get() {
             return;
@@ -99,6 +113,7 @@ impl Browser {
                 dirty: true,
                 layout,
                 searching: false,
+                refresh: std::cell::Cell::new(false),
             });
         }
         let p = self.library.as_mut().unwrap();
@@ -112,7 +127,27 @@ impl Browser {
             p.layout = layout;
             p.dirty = true;
         }
+        if p.refresh.take() {
+            p.invalidate();
+        }
+        if matches!(kind, Library::Settings | Library::Bookmarks) && p.revision.is_none() {
+            let offset = p.offset;
+            let query = p.query.clone();
+            let rows = if kind == Library::Settings {
+                self.options(&query, offset, capacity + 1)
+            } else {
+                self.bookmarks
+                    .as_ref()
+                    .map(|b| preferences::saved(b, &query, offset, capacity + 1))
+                    .unwrap_or_default()
+            };
+            let p = self.library.as_mut().unwrap();
+            p.rows = rows;
+            p.revision = Some(0);
+        }
+        let p = self.library.as_mut().unwrap();
         match kind {
+            Library::Settings | Library::Bookmarks => {}
             Library::History => {
                 if let Some(history) = self
                     .history
@@ -294,6 +329,14 @@ impl Browser {
         }
         if (20.0..62.0).contains(&y) && x > w - 148. {
             match p.kind {
+                Library::Settings => self.open_library(Library::Bookmarks),
+                Library::Bookmarks => {
+                    if self.bookmarks.as_ref().is_some_and(|b| b.can_undo()) {
+                        self.choose(Choice::Undo, false);
+                    } else {
+                        self.open_library(Library::Settings);
+                    }
+                }
                 Library::History => self.open_history_menu(),
                 Library::Downloads => {
                     if let Some(d) = &self.downloads {
@@ -316,6 +359,20 @@ impl Browser {
         let Some(row) = p.rows.get(i) else { return };
         let action = x > w - 110.;
         match &row.source {
+            Origin::Setting(_, option) => {
+                let option = option.clone();
+                self.apply_option(option);
+                return;
+            }
+            Origin::Bookmark(place) => {
+                let choice = if action {
+                    Choice::Edit(place.clone())
+                } else {
+                    Choice::Open(place.clone())
+                };
+                self.choose(choice, false);
+                return;
+            }
             Origin::Visit(url) if action => {
                 if let Some(h) = &self.history {
                     h.borrow_mut().forget(url);
@@ -384,39 +441,50 @@ impl Browser {
                 canvas.text(&line, size, (x * s, y * s), color);
                 canvas.unclip();
             };
-            let history = p.kind == Library::History;
-            label(
-                canvas,
-                if history { "History" } else { "Downloads" },
-                22.,
-                50.,
-                25.,
-                c.text,
-                w - 144.,
-            );
-            label(
-                canvas,
-                if history {
-                    "Manage history"
-                } else {
-                    "Open folder"
-                },
-                w - 140.,
-                48.,
-                14.,
-                c.accent,
-                w - 10.,
-            );
+            let (heading, top_action, search, empty_text, footnote) = match p.kind {
+                Library::Settings => (
+                    "Settings",
+                    "Bookmarks",
+                    "Search settings",
+                    "No settings available",
+                    "Select a setting to change it",
+                ),
+                Library::Bookmarks => (
+                    "Bookmarks",
+                    if self.bookmarks.as_ref().is_some_and(|b| b.can_undo()) {
+                        "Undo change"
+                    } else {
+                        "Settings"
+                    },
+                    "Search bookmarks and folders",
+                    "Press Ctrl+D on a website to save it",
+                    "Select a page to open it · Edit to move or remove",
+                ),
+                Library::History => (
+                    "History",
+                    "Manage history",
+                    "Search history",
+                    "No visits yet",
+                    "Open a visit in a new tab",
+                ),
+                Library::Downloads => (
+                    "Downloads",
+                    "Open folder",
+                    "Search downloads",
+                    "No downloads this session",
+                    "Select a file to show it in its folder",
+                ),
+            };
+            label(canvas, heading, 22., 50., 25., c.text, w - 144.);
+            label(canvas, top_action, w - 140., 48., 14., c.accent, w - 10.);
             canvas.fill(
                 &rect(18., 72., w - 18., 116.).to_rounded_rect(10. * s),
                 c.field,
             );
             let hint = if p.searching {
                 "Type to search…"
-            } else if history {
-                "Search history"
             } else {
-                "Search downloads"
+                search
             };
             label(
                 canvas,
@@ -437,30 +505,26 @@ impl Browser {
                     "Loading…"
                 } else if !p.query.is_empty() {
                     "No matches"
-                } else if history {
-                    "No visits yet"
                 } else {
-                    "No downloads this session"
+                    empty_text
                 };
                 label(canvas, empty, 24., 169., 15., c.faint, w - 20.);
             }
             for (i, row) in p.rows.iter().take(p.capacity).enumerate() {
                 let y = TOP + ROW * i as f64;
                 let button = match &row.source {
+                    Origin::Setting(value, _) => value.as_str(),
+                    Origin::Bookmark(_) => "Edit",
                     Origin::File(f) if f.state == State::Running => "Cancel",
                     _ => "Remove",
                 };
-                label(canvas, &row.title, 24., y + 24., 15., c.text, w - 116.);
-                label(canvas, &row.detail, 24., y + 45., 13., c.faint, w - 116.);
-                label(canvas, button, w - 98., y + 34., 14., c.accent, w - 12.);
+                let value_x = w - if p.kind == Library::Settings { 122. } else { 98. };
+                label(canvas, &row.title, 24., y + 24., 15., c.text, value_x - 18.);
+                label(canvas, &row.detail, 24., y + 45., 13., c.faint, value_x - 18.);
+                label(canvas, button, value_x, y + 34., 14., c.accent, w - 12.);
                 canvas.fill(&rect(22., y + 60., w - 22., y + 61.), c.field);
             }
             let foot = TOP + p.capacity as f64 * ROW + 28.;
-            let footnote = if history {
-                "Open a visit in a new tab"
-            } else {
-                "Select a file to show it in its folder"
-            };
             let footer = if w > 550. {
                 format!("Page {}   ·   {footnote}", 1 + p.offset / p.capacity)
             } else {
@@ -473,7 +537,7 @@ impl Browser {
             if more {
                 label(canvas, "Next", w - 83., foot, 14., c.accent, w - 10.);
             }
-            canvas.finish();
+            canvas.finish_static();
         }
         p.canvas.show(left, room.top.round() as i32);
     }

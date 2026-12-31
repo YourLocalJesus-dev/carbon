@@ -13,6 +13,8 @@ pub(crate) enum BrowserCommand {
     ToggleBar,
     History,
     LibraryHistory,
+    Settings,
+    Bookmarks,
     OpenFile,
     #[cfg_attr(windows, allow(dead_code))]
     Page(PageCommand),
@@ -54,6 +56,8 @@ pub(crate) fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<B
         (0x7a, false, false) => Fullscreen,
         (0x42, true, true) => ToggleBar,
         (0x2e, true, true) => History,
+        (0xbc, true, false) => Settings,
+        (0x4f, true, true) => Bookmarks,
         (0x48, true, false) => LibraryHistory,
         (0x4a, true, false) => Page(PageCommand::Downloads),
         (0x4f, true, false) => OpenFile,
@@ -154,6 +158,9 @@ mod tests {
     }
     #[test]
     fn library_keys() {
+        assert_eq!(shortcut(0xbc, true, false, false), Some(Settings));
+        assert_eq!(shortcut(0x4f, true, true, false), Some(Bookmarks));
+        assert_eq!(shortcut(0x4f, true, false, false), Some(OpenFile));
         assert_eq!(shortcut(0x48, true, false, false), Some(LibraryHistory));
         assert_eq!(shortcut(0x4a, true, false, false), Some(Page(PageCommand::Downloads)));
         assert_eq!(shortcut(0x2e, true, true, false), Some(History));

@@ -73,6 +73,8 @@ pub enum Choice {
     SearchWith(Option<String>),
     ShowDownloads,
     ShowHistory,
+    ShowSettings,
+    ShowBookmarks,
     Find,
     PrintPage,
     FullScreen,
@@ -138,6 +140,7 @@ pub struct Drag {
 impl Browser {
     /// Call this after every change to the bookmarks.
     pub(super) fn bookmarks_changed(&mut self) {
+        self.invalidate_preferences();
         // They point to places that can be others now.
         self.menus.clear();
         self.drag = None;
@@ -547,6 +550,8 @@ impl Browser {
             Choice::Restart => self.restart(),
             Choice::SearchWith(engine) => self.search_with(engine),
             Choice::ShowDownloads => self.open_library(super::Library::Downloads),
+            Choice::ShowSettings => self.open_library(super::Library::Settings),
+            Choice::ShowBookmarks => self.open_library(super::Library::Bookmarks),
             Choice::ShowHistory => self.open_library(super::Library::History),
             Choice::Find => self.open_find_bar(),
             Choice::PrintPage => self.print_page(),

@@ -561,11 +561,7 @@ impl Browser {
         pop_ups::choose(&tabs, &settings);
         let id = shared.windows.add(tabs.clone());
         tabs.zoom.set(settings.zoom.unwrap_or(1.0));
-        if let Some(minutes) = settings.sleep_after_minutes {
-            tabs.adaptive_rest.set(false);
-            let limit = Duration::try_from_secs_f32(minutes * 60.0).ok();
-            tabs.sleep_after.set(limit.filter(|limit| !limit.is_zero()));
-        }
+        tabs.apply_preferences(&settings);
         let bookmarks = bookmarks.and_then(|bookmarks| bookmarks.join().ok());
         tabs.shows_bookmarks
             .set(bookmarks.as_ref().is_some_and(Bookmarks::shows_bar));
@@ -587,7 +583,8 @@ impl Browser {
         };
         if !has_address && options.reopen.is_none() {
             pages.for_each(|page| {
-                tabs.open(Some(page), false);
+                // Keep startup tabs cheap until selected, like restored sessions.
+                tabs.open_later(page, String::new());
             });
         }
         if let Some(content) = &content
@@ -770,6 +767,8 @@ impl Browser {
                 Cmd::Fullscreen => self.tabs.set_fullscreen(!self.tabs.is_fullscreen.get()),
                 Cmd::ToggleBar => self.toggle_bar(),
                 Cmd::History => self.open_history_menu(),
+                Cmd::Settings => self.open_library(Library::Settings),
+                Cmd::Bookmarks => self.open_library(Library::Bookmarks),
                 Cmd::LibraryHistory => self.open_library(Library::History),
                 Cmd::OpenFile => self.open_file(),
                 Cmd::Page(command) => match command {
@@ -1447,7 +1446,7 @@ impl Browser {
     }
 
     fn open_typed(&mut self, in_new_tab: bool) {
-        for page in [Library::History, Library::Downloads] {
+        for page in [Library::History, Library::Downloads, Library::Settings, Library::Bookmarks] {
             if self.address.text().trim().trim_end_matches('/').eq_ignore_ascii_case(page.address()) {
                 return self.open_library(page);
             }
@@ -2168,6 +2167,8 @@ impl Browser {
                 ("]", keys::COMMAND) if IS_MAC => self.forward(),
                 ("[" | "{", _) if IS_MAC && modifiers == command_shift => self.tabs.step(false),
                 ("]" | "}", _) if IS_MAC && modifiers == command_shift => self.tabs.step(true),
+                (",", keys::COMMAND) => self.open_library(Library::Settings),
+                ("o", _) if modifiers == command_shift => self.open_library(Library::Bookmarks),
                 ("h", keys::COMMAND) => self.open_library(Library::History),
                 ("j", keys::COMMAND) => self.open_library(Library::Downloads),
                 ("e", _) if modifiers == command_shift => self.tabs.switch_engine(),

@@ -1,5 +1,4 @@
-//! What the user has chosen, kept from one start to the next. So far all of it comes from the
-//! import of another browser's settings.
+//! Preferences saved by Carbon or imported from another browser.
 
 use std::path::{Path, PathBuf};
 
@@ -16,6 +15,8 @@ const FILE: &str = "settings.json";
 pub struct Settings {
     /// The address of a search, with `address::WORDS` for the words. None is Brave Search.
     pub search: Option<String>,
+    /// Use Servo for new website navigations. Existing tabs keep their renderer.
+    pub prefer_servo: bool,
     /// What opens when the browser starts. None of them is an empty tab.
     pub start_pages: Vec<Url>,
     /// Whether the tabs that were open when the browser closed open again when it starts.
@@ -30,7 +31,7 @@ pub struct Settings {
     pub downloads: Option<PathBuf>,
     /// How large pages are, where 1 is normal.
     pub zoom: Option<f32>,
-    /// How long a tab that is not looked at stays in memory. None is 5 minutes, and 0 for ever.
+    /// How long a tab that is not looked at stays in memory. None is automatic, 0 disables release.
     pub sleep_after_minutes: Option<f32>,
     /// Whether ads and trackers are blocked. None is yes.
     pub ad_blocking: Option<bool>,

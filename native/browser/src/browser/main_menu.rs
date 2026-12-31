@@ -12,7 +12,7 @@ use crate::menu::Row;
 use crate::strip::{self, Target};
 
 /// The first is what None stands for in the settings.
-const SEARCH_ENGINES: [(&str, Option<&str>); 6] = [
+pub(super) const SEARCH_ENGINES: [(&str, Option<&str>); 6] = [
     ("Brave Search", None),
     (
         "DuckDuckGo",
@@ -44,6 +44,7 @@ impl Browser {
             row("New window (Ctrl+N)", Choice::NewWindow(false)),
             row("New private window (Ctrl+Shift+N)", Choice::NewWindow(true)),
             Row::separator(),
+            row("Bookmarks (Ctrl+Shift+O)", Choice::ShowBookmarks),
             row("Downloads (Ctrl+J)", Choice::ShowDownloads),
             Row::new("History (Ctrl+H)", self.history.as_ref().map(|_| Choice::ShowHistory)),
             Row::new(
@@ -55,7 +56,8 @@ impl Browser {
             on_page("Print or save as PDF (Ctrl+P)", Choice::PrintPage),
             row("Full screen (F11)", Choice::FullScreen),
             Row::separator(),
-            Row::new("Settings", Choice::Settings).with_arrow(),
+            row("Settings (Ctrl+,)", Choice::ShowSettings),
+            Row::new("Quick settings", Choice::Settings).with_arrow(),
             Row::new(
                 "Open extensions folder",
                 can_import.then_some(Choice::OpenExtensions),

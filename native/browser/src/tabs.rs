@@ -180,6 +180,8 @@ pub struct TabId(u64);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Library {
+    Settings,
+    Bookmarks,
     History,
     Downloads,
 }
@@ -187,6 +189,8 @@ pub enum Library {
 impl Library {
     pub fn address(self) -> &'static str {
         match self {
+            Self::Settings => "carbon://settings",
+            Self::Bookmarks => "carbon://bookmarks",
             Self::History => "carbon://history",
             Self::Downloads => "carbon://downloads",
         }
@@ -457,6 +461,8 @@ impl Tabs {
             self.activate(index);
         } else {
             let title = match kind {
+                Library::Settings => "Settings",
+                Library::Bookmarks => "Bookmarks",
                 Library::History => "History",
                 Library::Downloads => "Downloads",
             };
@@ -591,6 +597,8 @@ impl Tabs {
             && url.scheme() == "carbon"
         {
             let kind = match url.as_str().trim_end_matches('/') {
+                "carbon://settings" => Some(Library::Settings),
+                "carbon://bookmarks" => Some(Library::Bookmarks),
                 "carbon://history" => Some(Library::History),
                 "carbon://downloads" => Some(Library::Downloads),
                 _ => None,

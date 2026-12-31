@@ -22,6 +22,7 @@ pub struct Canvas {
     drawing: RenderContext,
     resources: Resources,
     pixels: Pixmap,
+    uploaded: (i32, i32),
     picture: Option<(glow::Framebuffer, glow::Texture)>,
 }
 
@@ -32,6 +33,7 @@ impl Canvas {
             drawing: RenderContext::new(1, 1),
             resources: Resources::new(),
             pixels: Pixmap::new(1, 1),
+            uploaded: (1, 1),
             picture: None,
         }
     }
@@ -102,6 +104,7 @@ impl Canvas {
 
     /// Hands the picture to the graphics card.
     pub fn finish(&mut self) {
+        self.uploaded = (self.pixels.width().into(), self.pixels.height().into());
         self.drawing.flush();
         self.drawing.render(&mut self.pixels, &mut self.resources);
         // Holds on to its largest size otherwise.
@@ -131,6 +134,15 @@ impl Canvas {
         }
     }
 
+    /// Static pages redraw from the GPU texture. Do not retain another
+    /// full-size RGBA copy between edits on high-DPI displays.
+    pub fn finish_static(&mut self) {
+        self.finish();
+        if i64::from(self.uploaded.0) * i64::from(self.uploaded.1) >= 256 * 1024 {
+            self.pixels = Pixmap::new(1, 1);
+        }
+    }
+
     /// Fills a part of the window, given its left, top, width and height, without a picture.
     pub fn fill_window(&self, (left, top, width, height): (i32, i32, i32, i32), color: Color) {
         let gl = self.window.glow_gl_api();
@@ -154,10 +166,7 @@ impl Canvas {
             return;
         };
         let gl = self.window.glow_gl_api();
-        let (width, height) = (
-            i32::from(self.pixels.width()),
-            i32::from(self.pixels.height()),
-        );
+        let (width, height) = self.uploaded;
         // OpenGL counts from the bottom.
         let top = self.window.size().height as i32 - top;
         self.window.prepare_for_rendering();

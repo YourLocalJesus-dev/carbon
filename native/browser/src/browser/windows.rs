@@ -296,6 +296,8 @@ impl Browser {
     /// Takes over the settings that another window has changed.
     pub(super) fn settings_changed(&mut self, settings: Settings) {
         self.settings = settings;
+        self.tabs.apply_preferences(&self.settings);
+        self.invalidate_preferences();
         address::set_search(self.settings.search.clone());
         self.tabs.zoom.set(self.settings.zoom.unwrap_or(1.0));
         pop_ups::choose(&self.tabs, &self.settings);
