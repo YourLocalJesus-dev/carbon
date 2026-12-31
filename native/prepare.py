@@ -32,6 +32,7 @@ def stage(output):
         modified.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SOURCE / path, modified)
     shutil.copyfile(ROOT / "docs/notices/SOURCE.txt", output / "notices/SOURCE.txt")
+    shutil.copyfile(ROOT / "LICENSE", output / "notices/Carbon-AGPL-3.0.txt")
     shutil.copytree(SOURCE / "lists", output / "lists", dirs_exist_ok=True)
 
 

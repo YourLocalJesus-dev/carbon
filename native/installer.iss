@@ -5,6 +5,7 @@ UsePreviousLanguage=no
 AppName=Carbon Native
 AppVersion={#Version}
 VersionInfoVersion={#Numbers}
+VersionInfoProductTextVersion={#Version}
 DefaultDirName={userpf}\Carbon Native{code:TestSuffix}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

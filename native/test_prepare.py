@@ -116,6 +116,8 @@ class PreparedBrowser(unittest.TestCase):
             prepare.stage(output)
             self.assertEqual((output / "notices/SOURCE.txt").read_bytes(),
                              (prepare.ROOT / "docs/notices/SOURCE.txt").read_bytes())
+            self.assertEqual((output / "notices/Carbon-AGPL-3.0.txt").read_bytes(),
+                             (prepare.ROOT / "LICENSE").read_bytes())
             for name in ["LICENSE", "engine/LICENSE", "js/LICENSE", "lists/README.txt"]:
                 self.assertEqual((output / "notices" / name).read_bytes(),
                                  (prepare.SOURCE / name).read_bytes())

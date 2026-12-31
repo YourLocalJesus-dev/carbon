@@ -54,7 +54,7 @@ def main():
     checksum = hashlib.sha256(setup.read_bytes()).hexdigest()
     (DIST / "Installer.exe.sha256").write_text(f"{checksum}  Installer.exe\n", encoding="ascii")
     site = prepare.ROOT.parent / "website/public"
-    if site.is_dir() and (site.parent / "package.json").is_file() and json.loads(
+    if "--no-site" not in sys.argv and site.is_dir() and (site.parent / "package.json").is_file() and json.loads(
         (site.parent / "package.json").read_text("utf8")
     ).get("name") == "carbon-website":
         shutil.copy2(setup, site)

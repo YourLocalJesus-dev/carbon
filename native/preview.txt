@@ -1,7 +1,11 @@
-Carbon Native for Windows
+Carbon Native Preview 8 for Windows
 
 This preview uses a new browser engine. Some sites and protected video services may not work. Avoid banking, passwords and sensitive browsing in this build.
 
 Close any open Carbon Native windows before installing. Your settings, bookmarks and history stay in your separate Carbon Native profile when you uninstall.
 
-Websites use the Microsoft Edge WebView2 Runtime by default. Install the runtime separately if missing. WebView2 has separate site data and does not use Carbon's filter lists or extensions, so ads are only blocked in Servo tabs on Windows. Press Ctrl+Shift+E to switch engines on a web page. Install new versions manually.
+Websites use the Microsoft Edge WebView2 Runtime by default. Install the runtime separately if missing. WebView2 has separate site data and does not use Carbon's filter lists or extensions, so ads are only blocked in Servo tabs on Windows. Open Settings with Ctrl+, to select Servo as the default engine. Press Ctrl+Shift+E to switch engines on a web page. Open Bookmarks with Ctrl+Shift+O. Install new versions manually.
+
+Carbon source and license information
+https://github.com/YourLocalJesus-dev/carbon
+See notices/Carbon-AGPL-3.0.txt and the component notices in your installation folder.
