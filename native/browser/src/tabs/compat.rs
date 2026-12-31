@@ -93,13 +93,16 @@ pub(crate) type Bounds = (i32, i32, i32, i32);
 
 /// What a script has said, as JSON. It can come from another thread.
 #[derive(Clone, Default)]
-struct Answer(Arc<Mutex<Option<String>>>);
+struct Answer(Arc<Mutex<Option<(String, Option<Url>)>>>);
 
 impl Answer {
-    fn set(&self, text: String) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+    fn set_with_initiator(&self, text: String, initiator: Option<Url>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((text, initiator));
     }
     fn take(&self) -> Option<String> {
+        self.take_with_initiator().map(|(text, _)| text)
+    }
+    fn take_with_initiator(&self) -> Option<(String, Option<Url>)> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
@@ -141,8 +144,14 @@ impl State {
     }
     /// Fetches the icon that the page has named, if it is another one.
     fn fetch_icon(&self, size: u32) {
-        let named = self.icon.take().and_then(|text| serde_json::from_str::<String>(&text).ok());
-        let Some(named) = named else { return };
+        // Keep the origin captured when the page's script was issued. Do not infer it from
+        // the favicon URL: that would let a page make a request appear to originate locally.
+        let Some((text, Some(initiator))) = self.icon.take_with_initiator() else {
+            return;
+        };
+        let Some(named) = serde_json::from_str::<String>(&text).ok() else {
+            return;
+        };
         if self.icon_from.borrow().as_ref() == Some(&named) {
             return;
         }
@@ -157,7 +166,7 @@ impl State {
         // Without the thread there is no icon.
         let _ = std::thread::Builder::new().name("Icon".into()).spawn(move || {
             let picture = downloader
-                .get(url, LARGEST_ICON)
+                .get_from(url, &initiator, LARGEST_ICON)
                 .and_then(|bytes| std::panic::catch_unwind(|| picture::from_bytes(&bytes, size)).ok()?);
             if let Some(picture) = picture {
                 *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
@@ -344,7 +353,9 @@ impl Tabs {
             if tab.is_loading {
                 state.has_asked.set(false);
             } else if !state.has_asked.replace(true) {
-                p.script(FIND_ICON, Some(&state.icon));
+                // Capture the page URL natively when issuing the script. Its asynchronous
+                // result carries this initiator, even if navigation happens before it returns.
+                p.script_with_initiator(FIND_ICON, Some(&state.icon), p.source());
             }
             if let Some(title) = p.title() {
                 // Those with messages say so in their title, and have to stay awake for it.

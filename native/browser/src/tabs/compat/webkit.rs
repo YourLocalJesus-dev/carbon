@@ -360,11 +360,20 @@ impl Page {
         });
     }
     pub(super) fn script(&self, script: &str, answer: Option<&Answer>) {
+        self.script_with_initiator(script, answer, None);
+    }
+    pub(super) fn script_with_initiator(
+        &self,
+        script: &str,
+        answer: Option<&Answer>,
+        initiator: Option<Url>,
+    ) {
         let answer = answer.cloned();
         self.with(|view| {
+            let mut initiator = initiator;
             view.evaluate_script_with_callback(script, move |text| {
                 if let Some(answer) = &answer {
-                    answer.set(text);
+                    answer.set_with_initiator(text, initiator.take());
                     wake();
                 }
             })

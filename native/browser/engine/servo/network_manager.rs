@@ -10,7 +10,7 @@ use net_traits::request::{CacheMode, CredentialsMode, Referrer, RequestBuilder};
 use net_traits::{FetchResponseMsg, ResourceThreads, fetch_async};
 use servo_base::generic_channel;
 use servo_constellation_traits::EmbedderToConstellationMessage;
-use servo_url::ServoUrl;
+use servo_url::{ImmutableOrigin, ServoUrl};
 use url::Url;
 
 use crate::proxies::ConstellationProxy;
@@ -46,10 +46,27 @@ pub struct NetworkManager {
 pub struct Downloader(ResourceThreads);
 
 impl Downloader {
-    /// Waits for the whole file. None if it cannot be had, or is longer than `limit` bytes.
+    /// Fetches a browser-owned resource without attributing it to the destination site.
+    ///
+    /// An opaque origin makes request filters treat this as a browser-initiated request,
+    /// not as a request from whichever host happens to be in `url`.
     pub fn get(&self, url: Url, limit: usize) -> Option<Vec<u8>> {
+        self.get_with_origin(url, request_origin_for(None), limit)
+    }
+
+    /// Fetches a resource on behalf of `initiator`, preserving the page's origin for
+    /// request filters such as Carbon's local-network protection.
+    pub fn get_from(&self, url: Url, initiator: &Url, limit: usize) -> Option<Vec<u8>> {
+        self.get_with_origin(url, request_origin_for(Some(initiator)), limit)
+    }
+
+    fn get_with_origin(
+        &self,
+        url: Url,
+        origin: ImmutableOrigin,
+        limit: usize,
+    ) -> Option<Vec<u8>> {
         let url = ServoUrl::from_url(url);
-        let origin = url.origin();
         let request = RequestBuilder::new(
             None,
             UrlWithBlobClaim::from_url_without_having_claimed_blob(url),
@@ -96,6 +113,14 @@ impl Downloader {
         }
         None
     }
+}
+
+/// The request origin must describe the initiator, never the resource being fetched.
+/// Browser-owned fetches have an opaque origin so they cannot inherit local-page privileges.
+fn request_origin_for(initiator: Option<&Url>) -> ImmutableOrigin {
+    initiator
+        .map(ImmutableOrigin::new)
+        .unwrap_or_else(ImmutableOrigin::new_opaque)
 }
 
 impl NetworkManager {
@@ -168,5 +193,21 @@ impl NetworkManager {
         self.constellation_proxy
             .send(EmbedderToConstellationMessage::StoreCacheToDisk(sender));
         let _ = receiver.recv();
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downloader_origin_is_not_derived_from_the_destination() {
+        let page = Url::parse("https://attacker.example/").unwrap();
+        let local_target = Url::parse("http://127.0.0.1:8080/favicon.ico").unwrap();
+
+        assert_eq!(request_origin_for(Some(&page)), ImmutableOrigin::new(&page));
+        assert_ne!(request_origin_for(Some(&page)), ImmutableOrigin::new(&local_target));
+        assert!(matches!(request_origin_for(None), ImmutableOrigin::Opaque(_)));
     }
 }
