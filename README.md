@@ -4,9 +4,9 @@ Carbon Native is the only supported build in this repository. It is a browser wi
 
 The [Rust workspace](native/browser/) is included in this repository. Building Carbon does not clone another browser. See the [source and license notices](docs/notices/SOURCE.txt) for its origins.
 
-## Preview 8 development on Windows
+## Preview 8 for Windows
 
-To try this work, build the workspace and open **Open Carbon Native.cmd**. The Preview 7 installer does not include the new Settings and Bookmarks pages.
+Build the Windows version below and open **Open Carbon Native.cmd**. Run **dist/native/Installer.exe** if you also want it installed. Check the setup version for **0.1.0-preview.8**. Preview 7 does not include the new Settings and Bookmarks pages.
 
 | Shortcut | Page | What to do |
 |---|---|---|
@@ -20,7 +20,7 @@ These tabs use Carbon’s Rust drawing code. No website, WebView2 controller or 
 
 WebView2 remains the Windows default for ordinary sites. To try Servo for new sites, open **Settings** and select **Default web engine**. Select it again to switch back. Servo is experimental and some websites may fail to load or play video. **Ctrl+Shift+E** reloads just the current site in the other engine. Save forms before switching.
 
-When several startup pages are configured, Carbon loads the first and waits until you select each remaining tab. **Background tabs** controls when Carbon can release idle pages. Returning to a released page reloads it. See the [Windows test instructions and measurements](native/README.md#preview-8-checks-on-windows).
+On Windows, minimizing Carbon pauses animations in the active Servo view. Fullscreen also clears pending toolbar updates. When several startup pages are configured, Carbon loads the first and waits until you select each remaining tab. **Background tabs** controls when Carbon can release idle pages. Returning to a released page reloads it. See the [Windows test instructions and measurements](native/README.md#preview-8-checks-on-windows).
 
 ## Install
 
@@ -49,4 +49,4 @@ python -B native/test_prepare.py
 python -B native/installer.py
 ```
 
-The [Native guide](native/README.md) covers keyboard shortcuts, profile storage, engine switching, testing, and third-party licenses. The download website is a separate project. Packaging also updates its public installer and checksum when a sibling website project named carbon-website is present.
+The [Native guide](native/README.md) covers keyboard shortcuts, profile storage, engine switching, testing, and third-party licenses. The download website is a separate project. Use `python -B native/installer.py --no-site` to keep packaging local. Without this flag the script also copies the installer and checksum into a sibling website project named carbon-website when present.

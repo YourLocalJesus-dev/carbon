@@ -91,6 +91,18 @@ The first restore check waited for a scroll event at exactly 700 CSS pixels and 
 
 These are individual runs of the local fixture above. Windows can move memory between RAM and disk, so the working set varies substantially. The process count and committed memory were more consistent. This measures the tradeoff of releasing idle web views earlier. Returning to a released tab requires reloading it. No YouTube or real-world speed improvement is established by this test.
 
+### Preview 8 CPU and live site checks on Windows
+
+A local Servo page filled a 1024 × 512 canvas on every animation frame. Before the minimize fix, the main process consumed 169.81% of a logical core over 12 seconds while minimized. The installed build rounded to 0.00% over 12 seconds, the frame counter held steady and drawing resumed on restore. The first measurement used Windows process counters and the final check read CPU times directly from the test process handle. This comparison covers an animated page in a minimized window. Visible playback, idle web tabs and other machines can have very different CPU use.
+
+F11 expanded a local page from 649 to 1,018 CSS pixels in height and returned it to 649. Carbon now clears a pending toolbar redraw when the toolbar is hidden in fullscreen.
+
+On the live TechFoundry homepage, the installed WebView2 build recorded 5,330 WebGL draws before wheel input and 9,542 after it. The processor model moved as the page scrolled. In Servo the canvas scrolled fully out of view and paused. The counter advanced from 6,890 to 7,540 after returning to the top. Draw counts establish rendering activity. They do not measure frame rate or prove that every animation is identical across engines.
+
+The installed Servo build played the muted YouTube clip at 320 × 240. The test requires at least 20 seconds of accumulated progress with increasing frame counts across loops. WebView2 kept the YouTube homepage responsive for 130 seconds. On the watch page, the muted 320-pixel-wide clip was looped for 95 seconds. The last three samples reported 1,442, 1,457 and 1,472 total frames. Private working set across Carbon and its WebView2 children peaked at 770.3 MiB and ended at 438.2 MiB. Processes still present at the end had used 49.28 CPU seconds, including startup. This excludes processes that exited earlier. A short low-resolution clip does not establish support for HD, DRM or uninterrupted long-form playback.
+
+The installer check verified version `0.1.0-preview.8`, the executable and selected file hashes, Settings and Bookmarks, deferred startup tabs, WebGL 1 and 2, ten-tab visibility, renderer recovery, private profile isolation and uninstall. Servo emitted profiler and WebGL thread warnings when the WebView2 TechFoundry test window closed. The test completed and no crash was observed during browsing.
+
 ## Build on Windows
 
 1. Install Git, Python 3.10 or newer and Rust through rustup. Python selects build settings and stages the filter lists and notices. The browser runs in Rust.
@@ -117,11 +129,20 @@ The release build uses Rust optimization level 3 and stripped symbols. With 24 G
 To produce the installer, install Inno Setup 6 and cargo-about 0.9.3, then run the following from the Carbon folder. The packager finds ISCC.exe on PATH or under `.local/installer/inno/tools`. It generates license notices from the locked dependencies.
 
 ```powershell
-python -B native/installer.py
-./native/tests/installer.ps1 -YouTube -TechFoundry -Stability
+python -B native/installer.py --no-site
+./native/tests/installer.ps1 -Preview8 -YouTube -TechFoundry -Stability
 ```
 
-The test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. The test uses a separate registration and skips shortcuts to preserve existing installations. Add `-Stability` for ten tabs, crash recovery and private profile checks. Use `-PlaybackRuns 2` to repeat playback in separate profiles. Include `-YouTube` to also check the home page. Playback needs Node.js 22.4 or newer and WebView2. A temporary profile exposes a loopback debugging port to measure progress and decoded frames on a muted looping clip. Logs and samples stay under `.local/native-smoke`. The counters follow Carbon and its WebView2 children. Private working set excludes shared pages, while summed working set can count them more than once. Consent screens, network issues and regional playback restrictions can affect the live checks.
+The `--no-site` flag leaves the sibling website alone. The `-Preview8` switch checks Settings, Bookmarks, startup tabs, minimized animations, and live Servo browsing. The test compares the installed version with the setup metadata and hashes the installed browser and selected support files against the build.
+
+To run just the new browser tests on Windows, use the following commands. Leave the test window alone until it closes. The minimized test opens an animated local canvas and checks that the frame counter pauses and resumes. It reports main-process CPU time over 12 seconds. The Servo test loads a temporary observer extension for the two public test pages. It uses an empty profile and checks video time and frame counts on YouTube and WebGL draws before and after scrolling on TechFoundry. No extension is installed in your profile.
+
+```powershell
+python -B native/tests/minimized.py .local/target/release/carbon-native.exe
+python -B native/tests/servo_live.py .local/target/release/carbon-native.exe
+```
+
+The full installer test installs a temporary copy and verifies the files, launch, YouTube home page, muted playback and uninstall. The test uses a separate registration and skips shortcuts to preserve existing installations. Add `-Stability` for ten tabs, crash recovery and private profile checks. Use `-PlaybackRuns 2` to repeat playback in separate profiles. Include `-YouTube` to also check the home page. Playback needs Node.js 22.4 or newer and WebView2. A temporary profile exposes a loopback debugging port to measure progress and decoded frames on a muted looping clip. Logs and samples stay under `.local/native-smoke`. The counters follow Carbon and its WebView2 children. Private working set excludes shared pages, while summed working set can count them more than once. Consent screens, network issues and regional playback restrictions can affect the live checks.
 
 The optional `-TechFoundry` check requires Node.js 22.4 or newer and the WebView2 Runtime. It uses a temporary profile with a loopback debugging port to count real site WebGL draws and save screenshots before and after wheel input under `.local/techfoundry-*`. Run the commands from the repository root. Normal launches don't enable the debugging port.
 
@@ -184,4 +205,4 @@ The installed ten-tab test measured 151.1 MiB private at one tab and 250 MiB at 
 
 The complete Rust workspace is in [browser/](browser/). Edit the files there directly. The build uses the local source tree and Cargo.lock. A first build still needs the toolchain and third-party dependencies. See [source attribution](../docs/notices/SOURCE.txt) for the fork history.
 
-The shell uses the MIT license, the JavaScript engine uses BSD-3-Clause and the Servo components use MPL-2.0. The vendored libraries and filter lists have separate notices. The native installer includes the modified MPL-covered source and links to the pinned base. Review the notices and source availability before public distribution.
+The root [Carbon license](../LICENSE) is AGPL v3. The installer includes it as `notices/Carbon-AGPL-3.0.txt` alongside the upstream MIT shell notice, BSD-3-Clause JavaScript engine license and MPL-2.0 Servo license. The vendored libraries and filter lists have separate notices. The native installer includes the modified MPL-covered source and links to the pinned base. Review the notices and source availability before public distribution.
