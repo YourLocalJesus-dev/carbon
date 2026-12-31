@@ -72,6 +72,7 @@ pub enum Choice {
     /// The address of a search. None is Brave Search.
     SearchWith(Option<String>),
     ShowDownloads,
+    ShowHistory,
     Find,
     PrintPage,
     FullScreen,
@@ -545,7 +546,8 @@ impl Browser {
             Choice::CopyReport => self.copy_report(),
             Choice::Restart => self.restart(),
             Choice::SearchWith(engine) => self.search_with(engine),
-            Choice::ShowDownloads => self.show_downloads(),
+            Choice::ShowDownloads => self.open_library(super::Library::Downloads),
+            Choice::ShowHistory => self.open_library(super::Library::History),
             Choice::Find => self.open_find_bar(),
             Choice::PrintPage => self.print_page(),
             Choice::FullScreen => self.tabs.set_fullscreen(!self.tabs.is_fullscreen.get()),

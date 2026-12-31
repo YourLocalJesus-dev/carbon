@@ -23,6 +23,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const MOST_ICONS: usize = 3000;
 
 pub enum Task {
+    Recent(String, usize, usize, Sender<Vec<(String, String, i64)>>),
     Visit {
         page: Page,
         time: i64,
@@ -65,7 +66,7 @@ impl Task {
             | Self::Forget(_)
             | Self::Clear(_)
             | Self::KeepIcon { .. } => true,
-            Self::Reload(_) | Self::Refresh(_) | Self::Import(..) | Self::FindIcons(_) => false,
+            Self::Recent(..) | Self::Reload(_) | Self::Refresh(_) | Self::Import(..) | Self::FindIcons(_) => false,
         }
     }
 }
@@ -138,6 +139,20 @@ pub fn run(path: PathBuf, tasks: Receiver<Task>, answers: Sender<Answer>, wake: 
     let mut next = None;
     while let Some(task) = next.take().or_else(|| tasks.recv().ok()) {
         match task {
+            Task::Recent(query, offset, limit, reply) => {
+                let rows = store.file.prepare_cached(
+                    "SELECT p.url, p.title, MAX(v.time) AS last FROM visits v
+                     JOIN pages p ON p.id = v.page
+                     WHERE ?1 = '' OR instr(lower(p.url), ?1) OR instr(lower(p.title), ?1)
+                     GROUP BY p.id ORDER BY last DESC, p.id DESC LIMIT ?2 OFFSET ?3"
+                ).and_then(|mut sql| {
+                    sql.query_map(rusqlite::params![query.to_ascii_lowercase(), limit, offset],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()
+                });
+                if let Ok(rows) = rows { let _ = reply.send(rows); }
+                else { drop(reply); }
+                wake();
+            }
             Task::Refresh(number) => {
                 if store.is_changed_elsewhere() {
                     answer(store.load(number));
@@ -478,7 +493,7 @@ fn apply(change: &Connection, task: &Task) -> rusqlite::Result<()> {
         Task::KeepIcon { host, icon } => {
             change.execute("INSERT OR REPLACE INTO icons VALUES (?1, ?2)", [host, icon])?;
         }
-        Task::Reload(_) | Task::Refresh(_) | Task::Import(..) | Task::FindIcons(_) => {}
+        Task::Recent(..) | Task::Reload(_) | Task::Refresh(_) | Task::Import(..) | Task::FindIcons(_) => {}
     }
     Ok(())
 }

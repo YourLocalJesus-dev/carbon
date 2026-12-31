@@ -12,6 +12,7 @@ pub(crate) enum BrowserCommand {
     Fullscreen,
     ToggleBar,
     History,
+    LibraryHistory,
     OpenFile,
     #[cfg_attr(windows, allow(dead_code))]
     Page(PageCommand),
@@ -53,6 +54,8 @@ pub(crate) fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<B
         (0x7a, false, false) => Fullscreen,
         (0x42, true, true) => ToggleBar,
         (0x2e, true, true) => History,
+        (0x48, true, false) => LibraryHistory,
+        (0x4a, true, false) => Page(PageCommand::Downloads),
         (0x4f, true, false) => OpenFile,
         _ => return None,
     })
@@ -148,6 +151,13 @@ mod tests {
             assert_eq!(page(from_x11(key), false, false, false), None);
             assert_eq!(page(from_x11(key), true, false, true), None);
         }
+    }
+    #[test]
+    fn library_keys() {
+        assert_eq!(shortcut(0x48, true, false, false), Some(LibraryHistory));
+        assert_eq!(shortcut(0x4a, true, false, false), Some(Page(PageCommand::Downloads)));
+        assert_eq!(shortcut(0x2e, true, true, false), Some(History));
+        assert_eq!(shortcut(0x48, false, false, false), None);
     }
     #[test]
     fn address_and_engine_do_not_conflict() {

@@ -17,7 +17,7 @@ impl Browser {
     /// Brings the page of an empty tab up to date, or takes it away with its pictures.
     pub(super) fn update_start_page(&mut self) {
         let is_wanted =
-            self.tabs.page().is_none() && self.tabs.url().is_none() && !private::is_private();
+            self.tabs.library().is_none() && self.tabs.page().is_none() && self.tabs.url().is_none() && !private::is_private();
         if !is_wanted {
             self.start_page = None;
             return;

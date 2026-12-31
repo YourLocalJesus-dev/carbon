@@ -382,6 +382,7 @@ impl Browser {
             "Keep history again"
         };
         let mut rows = vec![
+            MenuRow::new("View history (Ctrl+H)", Choice::ShowHistory),
             clear("Clear the last hour", Some(HOUR)),
             clear("Clear the last 24 hours", Some(24 * HOUR)),
             clear("Clear all history", None),

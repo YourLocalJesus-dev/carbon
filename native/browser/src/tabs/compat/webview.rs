@@ -26,6 +26,109 @@ thread_local! {
     static STA: bool = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
 }
 
+thread_local! {
+    static TRANSFERS: RefCell<Vec<(u64,ICoreWebView2DownloadOperation)>> = const {RefCell::new(Vec::new())};
+}
+
+pub(super) fn cancel_stopped() {
+    if TRANSFERS.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let Some(files) = super::downloads() else {
+        return;
+    };
+    let stopped = TRANSFERS.with_borrow_mut(|ops| {
+        let mut stopped = Vec::new();
+        ops.retain(|(id, op)| {
+            if files.is_running(*id) {
+                return true;
+            }
+            stopped.push(op.clone());
+            false
+        });
+        stopped
+    });
+    for op in stopped {
+        unsafe {
+            let _ = op.Cancel();
+        }
+    }
+}
+
+fn observe_download(
+    op: ICoreWebView2DownloadOperation,
+    files: carbon::downloads::Downloads,
+) -> windows::core::Result<()> {
+    use carbon::downloads::{Problem, State as Status};
+    unsafe {
+        let mut raw = PWSTR::null();
+        op.Uri(&mut raw)?;
+        let Ok(url) = Url::parse(&take_pwstr(raw)) else {
+            return Ok(());
+        };
+        raw = PWSTR::null();
+        op.ResultFilePath(&mut raw)?;
+        let path = std::path::PathBuf::from(take_pwstr(raw));
+        let mut size = -1;
+        op.TotalBytesToReceive(&mut size)?;
+        let id = files.observe_web(url, path, u64::try_from(size).ok());
+        let update = move |op: ICoreWebView2DownloadOperation| {
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+            let mut bytes = 0;
+            let mut path = PWSTR::null();
+            let _ = op.BytesReceived(&mut bytes);
+            let _ = op.ResultFilePath(&mut path);
+            let path = if path.is_null() {
+                Default::default()
+            } else {
+                std::path::PathBuf::from(take_pwstr(path))
+            };
+            let status = match op.State(&mut state) {
+                Ok(_) if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS => Status::Running,
+                Ok(_) if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Status::Done,
+                _ => Status::Failed(Problem::Network("Download interrupted".into())),
+            };
+            if status != Status::Running {
+                TRANSFERS.with_borrow_mut(|v| v.retain(|(key, _)| *key != id));
+            }
+            files.web_progress(id, bytes.max(0) as u64, status, path);
+        };
+        let mut token = 0;
+        let changed = update.clone();
+        if let Err(error) = op.add_StateChanged(
+            &StateChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(sender) = sender {
+                    changed(sender);
+                }
+                Ok(())
+            })),
+            &mut token,
+        ) {
+            if let Some(d) = super::downloads() {
+                d.stop(id);
+            }
+            return Err(error);
+        }
+        let progress = update.clone();
+        let last = Cell::new(std::time::Instant::now());
+        let _ = op.add_BytesReceivedChanged(
+            &BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
+                if last.get().elapsed().as_millis() >= 250
+                    && let Some(sender) = sender
+                {
+                    last.set(std::time::Instant::now());
+                    progress(sender);
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+        TRANSFERS.with_borrow_mut(|v| v.push((id, op.clone())));
+        update(op);
+    }
+    Ok(())
+}
+
 fn parent(window: &Window) -> Option<HWND> {
     let RawWindowHandle::Win32(raw) = window.window_handle().ok()?.as_raw() else {
         return None;
@@ -190,6 +293,18 @@ impl Page {
             self.controller.replace(Some(c.clone()));
             OPEN.set(OPEN.get() + 1);
             let mut token = 0;
+            if let Ok(web4) = web.cast::<ICoreWebView2_4>() {
+                // Leave OS prompts, destination selection and reputation checks intact.
+                let _ = web4.add_DownloadStarting(
+                    &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                        if let (Some(args), Some(files)) = (args, super::downloads()) {
+                            observe_download(args.DownloadOperation()?, files)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                );
+            }
             macro_rules! listen {
                 ($object:ident, $add:ident, $handler:ident, |$page:ident, $args:ident| $body:block) => {{
                     let weak = Rc::downgrade(self);

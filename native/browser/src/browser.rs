@@ -16,6 +16,8 @@ mod reporting;
 mod side_tabs;
 mod signing_in;
 mod starting;
+mod library;
+use crate::tabs::Library;
 mod suggesting;
 mod tab_menu;
 mod updating;
@@ -35,7 +37,7 @@ use arboard::Clipboard;
 use glow::HasContext;
 use carbon::ad_block::AdBlocker;
 use carbon::ad_block::lists::{self, Folders};
-use carbon::downloads::{self, Downloads, State};
+use carbon::downloads::{self, Downloads};
 use carbon::extensions::{Extension, Extensions, Icon, Shortcut};
 use carbon::measure::Measurement;
 use carbon::memory;
@@ -317,6 +319,7 @@ struct Browser {
     private_note: Option<PrivateNote>,
     /// What an empty tab shows otherwise. None while no such tab is in front.
     start_page: Option<StartPage>,
+    library: Option<library::Page>,
     full_screen_note: FullScreenNote,
 
     extensions: Rc<Extensions>,
@@ -559,6 +562,7 @@ impl Browser {
         let id = shared.windows.add(tabs.clone());
         tabs.zoom.set(settings.zoom.unwrap_or(1.0));
         if let Some(minutes) = settings.sleep_after_minutes {
+            tabs.adaptive_rest.set(false);
             let limit = Duration::try_from_secs_f32(minutes * 60.0).ok();
             tabs.sleep_after.set(limit.filter(|limit| !limit.is_zero()));
         }
@@ -611,6 +615,7 @@ impl Browser {
             id,
             private_note: is_private.then(|| PrivateNote::new(context_of_note)),
             start_page: None,
+            library: None,
             full_screen_note: FullScreenNote::new(context_of_full_screen_note),
             shortcuts: extensions.shortcuts(),
             extensions,
@@ -765,6 +770,7 @@ impl Browser {
                 Cmd::Fullscreen => self.tabs.set_fullscreen(!self.tabs.is_fullscreen.get()),
                 Cmd::ToggleBar => self.toggle_bar(),
                 Cmd::History => self.open_history_menu(),
+                Cmd::LibraryHistory => self.open_library(Library::History),
                 Cmd::OpenFile => self.open_file(),
                 Cmd::Page(command) => match command {
                     PageCommand::Reload => self.reload(),
@@ -774,7 +780,7 @@ impl Browser {
                     PageCommand::FindNext(forward) => self.find_next(forward),
                     PageCommand::Print => self.print_page(),
                     PageCommand::Zoom(larger) => self.zoom(larger),
-                    PageCommand::Downloads => self.show_downloads(),
+                    PageCommand::Downloads => self.open_library(Library::Downloads),
                     PageCommand::Select(number) => self.tabs.activate(match number {
                         9 => self.tabs.count().saturating_sub(1),
                         number => number - 1,
@@ -815,7 +821,7 @@ impl Browser {
             self.close_find_bar();
             self.address.set("");
             // An empty tab is for typing an address in.
-            let is_empty = self.tabs.url().is_none();
+            let is_empty = self.tabs.url().is_none() && self.tabs.library().is_none();
             self.focus_address(is_empty && self.import.is_none());
             self.point();
             self.tabs.is_changed.set(true);
@@ -826,6 +832,7 @@ impl Browser {
             self.show_new_downloads(is_current);
         }
         self.update_history(&changes.news);
+        self.update_library();
         self.update_import();
         self.update_bookmark_icons();
         self.update_start_page();
@@ -858,21 +865,17 @@ impl Browser {
         let Some(downloads) = &self.downloads else {
             return;
         };
-        let items = downloads.items();
-        let running = || items.iter().filter(|item| item.state == State::Running);
-        let received: u64 = running().map(|item| item.received).sum();
-        let length: Option<u64> = running().map(|item| item.length).sum();
-        self.downloads_view = (!items.is_empty()).then(|| DownloadsView {
-            is_running: running().next().is_some(),
+        let (last, is_running, received, length) = downloads.summary();
+        self.downloads_view = (last != 0).then(|| DownloadsView {
+            is_running,
             progress: length
                 .filter(|length| *length > 0)
                 .map(|length| received as f64 / length as f64),
         });
-        let last = items.last().map_or(0, |item| item.id);
         if last > self.last_download {
             self.last_download = last;
             // Not over something that is being typed.
-            if self.editor.is_none() && can_open {
+            if self.editor.is_none() && can_open && self.tabs.library()!=Some(Library::Downloads) {
                 self.show_downloads();
             }
         } else if self.download_list.is_some() {
@@ -1004,6 +1007,7 @@ impl Browser {
             self.draw_side();
             self.draw_private_note();
             self.draw_start_page();
+            self.draw_library();
         }
         if let Some(overlay) = overlay(&mut self.overlays, &self.tabs) {
             overlay.draw(&mut self.fonts, self.theme);
@@ -1080,7 +1084,7 @@ impl Browser {
     }
 
     fn draw_private_note(&mut self) {
-        let is_empty = self.tabs.page().is_none() && self.tabs.url().is_none();
+        let is_empty = self.tabs.library().is_none() && self.tabs.page().is_none() && self.tabs.url().is_none();
         let room = self.room();
         if let Some(note) = self.private_note.as_mut().filter(|_| is_empty) {
             note.draw(&mut self.fonts, self.theme, room);
@@ -1403,7 +1407,7 @@ impl Browser {
         let text = match url {
             Some(url) if self.is_address_focused => url.to_string(),
             Some(url) => address::short(&url),
-            None => String::new(),
+            None => self.tabs.library().map_or_else(String::new, |page| page.address().to_owned()),
         };
         if self.address.text() != text {
             self.address.set(&text);
@@ -1443,6 +1447,11 @@ impl Browser {
     }
 
     fn open_typed(&mut self, in_new_tab: bool) {
+        for page in [Library::History, Library::Downloads] {
+            if self.address.text().trim().trim_end_matches('/').eq_ignore_ascii_case(page.address()) {
+                return self.open_library(page);
+            }
+        }
         let chosen = self.suggestions.as_ref().and_then(Suggestions::chosen);
         if let Some(chosen) = chosen.map(|(index, _)| index)
             && self.open_suggestion(chosen, in_new_tab, true)
@@ -1799,6 +1808,9 @@ impl Browser {
             InputEvent::MouseButton(event.on_screen(on_screen))
         };
         match pressed {
+            Some(Pressed::Page) if self.tabs.library().is_some() => {
+                if is_down && button == MouseButton::Left { self.click_library(); }
+            }
             Some(Pressed::Page) if self.start_page.is_some() => {
                 if is_down {
                     self.click_start_page(button);
@@ -1963,7 +1975,7 @@ impl Browser {
             (Target::Shield, _) => self.open_shield_menu(),
             (Target::Menu, _) => self.open_main_menu(),
             (Target::Update, _) => self.open_update_menu(),
-            (Target::Downloads, _) => self.show_downloads(),
+            (Target::Downloads, _) => self.open_library(Library::Downloads),
             (Target::Extension(index), _) => {
                 if let Some(id) = self.extensions.ids().get(index).cloned() {
                     self.click_extension(&id);
@@ -1986,6 +1998,11 @@ impl Browser {
             .suggestions
             .as_ref()
             .is_some_and(|suggestions| suggestions.contains(self.cursor));
+        if self.tabs.library().is_some() && self.menus.is_empty() && !is_on_suggestions
+            && f64::from(self.cursor.y) >= self.room().top && y != 0.0 {
+            self.turn_library(y < 0.0);
+            return;
+        }
         if is_on_suggestions || self.scroll_menu(y) {
             return;
         }
@@ -2048,6 +2065,9 @@ impl Browser {
             {
                 return self.close_find_bar();
             }
+            if self.tabs.library().is_some() && !self.is_address_focused && self.menus.is_empty()
+                && self.editor.is_none() && self.popup.is_none() && self.download_list.is_none()
+                && self.library_key(event) { return; }
             if self.shortcut(event) || self.extension_shortcut(event.physical_key) {
                 return;
             }
@@ -2148,13 +2168,8 @@ impl Browser {
                 ("]", keys::COMMAND) if IS_MAC => self.forward(),
                 ("[" | "{", _) if IS_MAC && modifiers == command_shift => self.tabs.step(false),
                 ("]" | "}", _) if IS_MAC && modifiers == command_shift => self.tabs.step(true),
-                ("j", keys::COMMAND) => {
-                    if self.download_list.is_none() {
-                        self.show_downloads();
-                    } else {
-                        self.close_popup();
-                    }
-                }
+                ("h", keys::COMMAND) => self.open_library(Library::History),
+                ("j", keys::COMMAND) => self.open_library(Library::Downloads),
                 ("e", _) if modifiers == command_shift => self.tabs.switch_engine(),
                 ("d", keys::COMMAND) => self.bookmark_page(),
                 ("b", _) if modifiers == command_shift => self.toggle_bar(),

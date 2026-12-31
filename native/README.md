@@ -16,7 +16,7 @@ Carbon Native opens all HTTP and HTTPS websites in the installed Microsoft Edge 
 
 Press **Ctrl+Shift+E** on a web page to reload it with the other engine. Save unsent forms first. Switching resets the tab's back stack. Entering another web address defaults to WebView2 again. Private windows request an InPrivate controller. If WebView2 cannot start, the tab falls back to Servo in the same browsing mode.
 
-Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. After the time that the settings give for sleeping tabs, 5 minutes by default, a hidden tab closes its web view, which ends its processes, and comes back at the same address and scroll position when you choose it. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
+Address-bar navigation reuses the current WebView2 controller and back stack. Hidden tabs request WebView2's low memory target. This is a hint, not a hard RAM limit. The default rest delay is five minutes. On Windows, at six or more tabs the first check for older background web views moves to 45 seconds. The two most recently left web views keep their normal delay. Setting `sleep_after_minutes` explicitly overrides this policy, including zero to disable resting. Eligible tabs release their controller and reload at the saved scroll position on selection. A reload can lose transient page state. The checks look for common risks such as forms, media, frames and session storage. A tab that would lose something is suspended instead and keeps its memory: one with a back or forward history, edited fields or session storage, one in a private window, and the last web view there is. A tab that plays something stays awake. A minimized window hides its page. Video resolution, ads, buffering and other tabs affect actual usage.
 
 If a WebView2 page renderer exits, Carbon attempts one reload using the same controller. A second failure or loss of the browser process leaves the tab available for manual reload. Press F5 to retry. Manual reload or a new address-bar navigation resets the retry allowance. Unsaved form content may be lost.
 
@@ -51,6 +51,27 @@ python3 -B native/tests/webkit.py .local/target/release/carbon-native
 The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X server and profile of its own and checks focus, shortcuts, shared cookies, crash recovery and shutdown. `webkit_tabs.py` checks resting and private tabs, and `webkit_features.py` ad blocking, downloads, icons and menus. With Xwayland their windows are on your desktop, so leave the mouse and keyboard alone meanwhile.
 
 `native/tests/smoke.py` tries a finished build on any of the three systems in about a minute.
+
+## Preview 7 checks on Windows
+
+Run from the repository root after a release build. Each check uses a disposable profile. The page test serves a local attachment with a unique filename and removes its test file from the default Downloads folder after checking the bytes.
+
+```powershell
+python -B native/tests/library.py .local/target/release/carbon-native.exe
+python -B native/tests/webview_memory.py .local/target/release/carbon-native.exe --defaults --measure
+```
+
+Use `--keys` with the page test for foreground shortcut checks. The memory check opens nine synthetic local pages and measures the process tree after loading and again 70 seconds later. It reports private working set, private committed bytes and process count. Without `--measure`, it uses keyboard input to check scroll restoration, a draft and session storage. Keep the test browser in front during keyboard tests.
+
+### Local nine-tab measurements
+
+| Windows build | Private working set after load / after 70 s | Private committed after load / after 70 s | Processes |
+|---|---|---|---|
+| Preview 6 | 294 / 288 MiB | 753 / 755 MiB | 15 → 15 |
+| Preview 7 first build | 259 / 273 MiB | 761 / 511 MiB | 15 → 9 |
+| Preview 7 revised build | 247 / 175 MiB | 745 / 494 MiB | 15 → 9 |
+
+These are individual runs of the local fixture above. Windows can move memory between RAM and disk, so the working set varies substantially. The process count and committed memory were more consistent. This measures the tradeoff of releasing idle web views earlier. Returning to a released tab requires reloading it. No YouTube or real-world speed improvement is established by this test.
 
 ## Build on Windows
 

@@ -148,6 +148,73 @@ impl Downloads {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The toolbar updates frequently. Do not copy completed paths, names and URLs for it.
+    pub fn summary(&self) -> (u64, bool, u64, Option<u64>) {
+        let shared = self.shared();
+        let mut running = false;
+        let mut received = 0u64;
+        let mut total = Some(0u64);
+        for f in shared.items.iter().filter(|f| f.state == State::Running) {
+            running = true;
+            received = received.saturating_add(f.received);
+            total = total.and_then(|n| n.checked_add(f.length?));
+        }
+        (
+            shared.items.last().map_or(0, |f| f.id),
+            running,
+            received,
+            total,
+        )
+    }
+
+    /// Clone only rows that fit on the visible page.
+    pub fn library_items(&self, query: &str, offset: usize, count: usize) -> Vec<Item> {
+        let query = query.to_lowercase();
+        self.shared()
+            .items
+            .iter()
+            .rev()
+            .filter(|f| {
+                query.is_empty()
+                    || f.name.to_lowercase().contains(&query)
+                    || f.url.to_lowercase().contains(&query)
+            })
+            .skip(offset)
+            .take(count)
+            .cloned()
+            .collect()
+    }
+
+    #[cfg(windows)]
+    pub fn observe_web(&self, url: url::Url, path: PathBuf, length: Option<u64>) -> u64 {
+        let download = Download {
+            url: url.into(),
+            webview: None,
+            is_in_frame: false,
+            name: None,
+            disposition: None,
+            mime_type: None,
+            length,
+        };
+        self.add(&download, None, path, State::Running)
+    }
+
+    #[cfg(windows)]
+    pub fn web_progress(&self, id: u64, received: u64, state: State, path: PathBuf) {
+        self.change(id, |item| {
+            if item.state != State::Running {
+                return;
+            }
+            item.received = received;
+            if state != State::Running {
+                item.path = path;
+                item.name = name_of(&item.path);
+                item.ended = Some(SystemTime::now());
+                item.state = state;
+            }
+        });
+    }
+
     pub fn items(&self) -> Vec<Item> {
         self.shared().items.clone()
     }

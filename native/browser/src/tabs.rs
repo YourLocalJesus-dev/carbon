@@ -178,8 +178,24 @@ enum Sleep {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TabId(u64);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Library {
+    History,
+    Downloads,
+}
+
+impl Library {
+    pub fn address(self) -> &'static str {
+        match self {
+            Self::History => "carbon://history",
+            Self::Downloads => "carbon://downloads",
+        }
+    }
+}
+
 #[derive(Default)]
 struct Tab {
+    library: Option<Library>,
     id: TabId,
     compat: Option<Rc<compat::Page>>,
     compat_link: Option<Url>,
@@ -353,6 +369,7 @@ pub struct Tabs {
     pub zoom: Cell<f32>,
     /// How long tabs stay awake without being looked at. None is for ever.
     pub sleep_after: Cell<Option<Duration>>,
+    pub adaptive_rest: Cell<bool>,
     /// When to give memory back to the system.
     release_at: Cell<Option<Instant>>,
     /// When the user last touched the window, also only by moving the mouse over it.
@@ -410,6 +427,7 @@ impl Tabs {
             theme: Cell::new(theme),
             zoom: Cell::new(1.0),
             sleep_after: Cell::new(Some(SLEEP_AFTER)),
+            adaptive_rest: Cell::new(cfg!(windows)),
             release_at: Cell::default(),
             used_at: Cell::new(Instant::now()),
             report_at: Cell::new(memory::report_file().map(|_| Instant::now())),
@@ -420,6 +438,38 @@ impl Tabs {
 
     pub fn count(&self) -> usize {
         self.tabs.borrow().len()
+    }
+
+    pub fn library(&self) -> Option<Library> {
+        self.tabs.borrow().get(self.active.get())?.library
+    }
+
+    pub fn open_library(&self, kind: Library) {
+        if let Some(page) = self.compat() {
+            page.focus_bar();
+        }
+        let existing = self
+            .tabs
+            .borrow()
+            .iter()
+            .position(|tab| tab.library == Some(kind));
+        if let Some(index) = existing {
+            self.activate(index);
+        } else {
+            let title = match kind {
+                Library::History => "History",
+                Library::Downloads => "Downloads",
+            };
+            self.add(
+                self.count(),
+                Tab {
+                    library: Some(kind),
+                    title: title.into(),
+                    ..Tab::default()
+                },
+                true,
+            );
+        }
     }
 
     pub fn active_index(&self) -> usize {
@@ -536,6 +586,20 @@ impl Tabs {
 
     /// Opens a tab after the others, or a tab with nothing in it.
     pub fn open(&self, url: Option<Url>, activate: bool) -> Option<WebView> {
+        if activate
+            && let Some(url) = &url
+            && url.scheme() == "carbon"
+        {
+            let kind = match url.as_str().trim_end_matches('/') {
+                "carbon://history" => Some(Library::History),
+                "carbon://downloads" => Some(Library::Downloads),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                self.open_library(kind);
+                return None;
+            }
+        }
         let page = url.clone().or_else(|| self.extensions.new_tab_page());
         let compatibility = page.as_ref().filter(|url| compat::matches(url))
             .and_then(|url| compat::Page::start(&self.window, url));
@@ -661,6 +725,7 @@ impl Tabs {
             let (last, previous) = {
                 let mut tabs = self.tabs.borrow_mut();
                 let Some(tab) = tabs.get_mut(index) else { return };
+                if tab.library.take().is_some() { tab.title.clear(); }
                 let last = tab.compat.take();
                 let previous = if next.is_some() { tab.webview.take() } else { None };
                 if next.is_some() || last.is_some() {

@@ -62,7 +62,6 @@ pub(crate) fn blocking_status() -> &'static str {
     blocking::status()
 }
 
-#[cfg(not(windows))]
 fn downloads() -> Option<Downloads> {
     DOWNLOADS.with_borrow(Clone::clone)
 }
@@ -80,7 +79,7 @@ pub(super) fn matches(url: &Url) -> bool {
 /// something. What a site stores for one tab ends with the web view.
 fn may_close() -> String {
     format!(
-        "(() => {{ try {{ if (sessionStorage.length) return null; }} catch {{}} return {}; }})()",
+        "(() => {{ try {{ if (sessionStorage.length || document.querySelector('iframe, [contenteditable], select option:checked:not([selected])')) return null; }} catch {{ return null; }} return {}; }})()",
         super::MAY_SLEEP
     )
 }
@@ -233,6 +232,20 @@ impl Tabs {
     }
     /// Lets pages rest that nobody has looked at for a while. Returns when to come again.
     pub(super) fn rest_compat(&self, now: Instant, sleep_after: Duration) -> Option<Instant> {
+        // Under tab pressure keep the two most recently used background pages warm.
+        // Explicit sleep settings always take precedence.
+        let mut warm = [None; 2];
+        let adaptive = self.adaptive_rest.get() && self.count() >= 6;
+        if adaptive {
+            for tab in self.tabs.borrow().iter().filter(|tab| tab.compat.is_some()) {
+                let at = tab.left_at;
+                if at > warm[0] {
+                    warm = [at, warm[0]];
+                } else if at > warm[1] {
+                    warm[1] = at;
+                }
+            }
+        }
         let mut next: Option<Instant> = None;
         for tab in self.tabs.borrow().iter() {
             let (Some(left_at), Some(p)) = (tab.left_at, &tab.compat) else {
@@ -243,7 +256,10 @@ impl Tabs {
             }
             // One that plays something or would lose what was typed is asked again later.
             let tried = p.state.tried_to_rest.get();
-            let mut due = tried.map_or(left_at, |tried| tried.max(left_at)) + sleep_after;
+            let delay = if adaptive && tried.is_none() && !warm.contains(&Some(left_at)) {
+                sleep_after.min(Duration::from_secs(45))
+            } else { sleep_after };
+            let mut due = tried.map_or(left_at, |tried| tried.max(left_at)) + delay;
             if due <= now {
                 p.state.tried_to_rest.set(Some(now));
                 p.rest();
@@ -254,6 +270,8 @@ impl Tabs {
         next
     }
     pub(crate) fn update_compat(&self) -> Option<BrowserCommand> {
+        #[cfg(windows)]
+        page::cancel_stopped();
         let link = self
             .tabs
             .borrow_mut()
@@ -275,6 +293,8 @@ impl Tabs {
             let state = &p.state;
             if let Some(answer) = state.may_rest.take()
                 && tab.left_at.is_some()
+                && !tab.is_lively && index != self.active.get()
+                && state.tried_to_rest.get().is_some_and(|tried| Some(tried) >= tab.left_at)
                 && !tab.is_loading
             {
                 if answer.starts_with('[') {

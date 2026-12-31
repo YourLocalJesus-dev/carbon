@@ -45,7 +45,7 @@ impl Browser {
             row("New private window (Ctrl+Shift+N)", Choice::NewWindow(true)),
             Row::separator(),
             row("Downloads (Ctrl+J)", Choice::ShowDownloads),
-            Row::new("History", self.history.as_ref().map(|_| Choice::History)).with_arrow(),
+            Row::new("History (Ctrl+H)", self.history.as_ref().map(|_| Choice::ShowHistory)),
             Row::new(
                 "Import from Brave or Chrome…",
                 can_import.then_some(Choice::Import),

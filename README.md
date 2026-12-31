@@ -4,6 +4,20 @@ Carbon Native is the only supported build in this repository. It is a browser wi
 
 The [Rust workspace](native/browser/) is included in this repository. Building Carbon does not clone another browser. See the [source and license notices](docs/notices/SOURCE.txt) for its origins.
 
+## Preview 7 development on Windows
+
+To try this work, build the workspace and open **Open Carbon Native.cmd**. The published Preview 6 installer does not contain these changes.
+
+| Shortcut | Page | What to do |
+|---|---|---|
+| Ctrl+H | `carbon://history` | Search recent visits by title or URL, reopen a page, remove a URL or manage history |
+| Ctrl+J | `carbon://downloads` | Check downloads from this session, cancel a transfer or select a completed file to show it in Explorer |
+| Ctrl+F | Either page | Focus search. Escape clears the query. Page Up and Page Down move through results. |
+
+These tabs use Carbon’s Rust drawing code. No website, WebView2 controller or Servo document is created for them. History reads one page at a time from local SQLite storage and groups repeated visits by URL. Removing a download entry leaves the file on disk. Windows continues to handle WebView2 download prompts and file selection.
+
+WebView2 remains the Windows default for ordinary sites. Use Ctrl+Shift+E on a site to try the alternative Servo renderer. The next step toward greater engine independence is to test more sites in Servo before changing routing defaults.
+
 ## Install
 
 | System | File | How |

@@ -98,6 +98,17 @@ impl History {
         }
     }
 
+    pub fn recent(
+        &self,
+        query: String,
+        offset: usize,
+        limit: usize,
+    ) -> Receiver<Vec<(String, String, i64)>> {
+        let (send, recv) = channel();
+        self.ask(Task::Recent(query, offset, limit, send));
+        recv
+    }
+
     fn ask(&self, task: Task) {
         if let Some(tasks) = &self.tasks {
             // This fails when the file could not be opened, which has been reported.

@@ -1,5 +1,5 @@
 """Measure resting tabs in WebView2 on Windows, and check that nothing is lost:
-python -B native/tests/webview_memory.py PROGRAM [--measure]
+python -B native/tests/webview_memory.py PROGRAM [--measure] [--defaults]
 
 Opens small pages of its own in a new profile, and presses keys in the window that is in front, so
 leave the computer alone meanwhile. With --measure it only prints numbers, for older builds."""
@@ -102,7 +102,9 @@ def main():
         data = Path(folder) / "Carbon Native"
         data.mkdir()
         # Instead of five minutes. Long enough to measure before.
-        (data / "settings.json").write_text(json.dumps({"sleep_after_minutes": 0.5}))
+        defaults = "--defaults" in sys.argv
+        if not defaults:
+            (data / "settings.json").write_text(json.dumps({"sleep_after_minutes": 0.5}))
         env = {**os.environ, "LOCALAPPDATA": folder}
         process = None
         try:
@@ -117,7 +119,7 @@ def main():
                 wait(name, "open")
             time.sleep(4)
             before = memory(process.pid)
-            time.sleep(45)
+            time.sleep(70 if defaults else 45)
             after = memory(process.pid)
             for when, (in_memory, reserved, processes) in ("open", before), ("resting", after):
                 print(f"{len(names)} tabs, {when}: {in_memory:.0f} MiB in memory, {reserved:.0f} MiB "

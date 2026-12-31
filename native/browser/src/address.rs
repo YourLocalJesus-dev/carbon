@@ -36,6 +36,7 @@ fn as_address(typed: &str) -> Option<Url> {
     if let Ok(url) = Url::parse(typed) {
         let is_address = match url.scheme() {
             "http" | "https" | "file" | "chrome-extension" => typed.contains("://"),
+            "carbon" => matches!(url.as_str().trim_end_matches('/'), "carbon://history" | "carbon://downloads"),
             "about" | "data" => true,
             // Such as `localhost:8000`, whose scheme is `localhost`.
             _ => false,
