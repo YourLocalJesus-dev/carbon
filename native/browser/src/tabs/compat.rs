@@ -223,6 +223,10 @@ fn wake() {
 }
 
 impl Page {
+    #[cfg(windows)]
+    pub(super) fn resting(&self) -> bool {
+        self.state.resting.get()
+    }
     pub(crate) fn can_go(&self, forward: bool) -> bool {
         let (back, ahead) = self.state.can_go.get();
         if forward { ahead } else { back }

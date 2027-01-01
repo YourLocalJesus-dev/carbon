@@ -56,6 +56,8 @@ impl Browser {
             on_page("Print or save as PDF (Ctrl+P)", Choice::PrintPage),
             row("Full screen (F11)", Choice::FullScreen),
             Row::separator(),
+            #[cfg(windows)]
+            row("Task manager (Shift+Esc)", Choice::ShowTasks),
             row("Settings (Ctrl+,)", Choice::ShowSettings),
             Row::new("Quick settings", Choice::Settings).with_arrow(),
             Row::new(

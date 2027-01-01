@@ -498,6 +498,24 @@ impl Tabs {
         self.tabs.borrow().get(index)?.url.clone()
     }
 
+    #[cfg(windows)]
+    pub(crate) fn task_rows(&self) -> Vec<(TabId, String)> {
+        self.tabs.borrow().iter().enumerate().map(|(i, tab)| {
+            let engine = if tab.is_waiting { "Deferred" }
+                else if tab.compat.is_some() { "WebView2" }
+                else if tab.webview.is_some() { "Servo" }
+                else { "Native" };
+            let state = if i == self.active.get() { "Active" }
+                else if tab.is_waiting { "Unloaded" }
+                else if matches!(tab.sleep, Sleep::Asleep | Sleep::Falling)
+                    || tab.compat.as_ref().is_some_and(|p| p.resting()) { "Resting" }
+                else if tab.is_loading { "Loading" }
+                else { "Background" };
+            let title = name(tab).replace(['\n', '\r', '\t', '\0'], " ");
+            (tab.id, format!("{engine:<10} {state:<12} {title}"))
+        }).collect()
+    }
+
     pub fn id_at(&self, index: usize) -> Option<TabId> {
         Some(self.tabs.borrow().get(index)?.id)
     }

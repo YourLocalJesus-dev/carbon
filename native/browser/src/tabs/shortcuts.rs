@@ -1,6 +1,8 @@
 // The browser's own keys while a page has the focus, by the numbers that Windows gives them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowserCommand {
+    #[cfg(windows)]
+    Tasks,
     SwitchEngine,
     Address,
     NewTab,
@@ -44,6 +46,8 @@ pub(crate) fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<B
         return None;
     } // includes AltGr
     Some(match (key, ctrl, shift) {
+        #[cfg(windows)]
+        (0x1b, false, true) => Tasks,
         (0x45, true, true) => SwitchEngine,
         (0x45 | 0x4b | 0x4c, true, false) | (0x75, false, false) => Address,
         (0x54, true, false) => NewTab,
@@ -158,6 +162,10 @@ mod tests {
     }
     #[test]
     fn library_keys() {
+        #[cfg(windows)]
+        assert_eq!(shortcut(0x1b, false, true, false), Some(Tasks));
+        assert_eq!(shortcut(0x1b, true, true, false), None);
+        assert_eq!(shortcut(0x1b, false, false, false), None);
         assert_eq!(shortcut(0xbc, true, false, false), Some(Settings));
         assert_eq!(shortcut(0x4f, true, true, false), Some(Bookmarks));
         assert_eq!(shortcut(0x4f, true, false, false), Some(OpenFile));

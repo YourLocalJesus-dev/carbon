@@ -73,6 +73,8 @@ pub enum Choice {
     SearchWith(Option<String>),
     ShowDownloads,
     ShowHistory,
+    #[cfg(windows)]
+    ShowTasks,
     ShowSettings,
     ShowBookmarks,
     Find,
@@ -550,6 +552,8 @@ impl Browser {
             Choice::Restart => self.restart(),
             Choice::SearchWith(engine) => self.search_with(engine),
             Choice::ShowDownloads => self.open_library(super::Library::Downloads),
+            #[cfg(windows)]
+            Choice::ShowTasks => self.open_tasks(),
             Choice::ShowSettings => self.open_library(super::Library::Settings),
             Choice::ShowBookmarks => self.open_library(super::Library::Bookmarks),
             Choice::ShowHistory => self.open_library(super::Library::History),

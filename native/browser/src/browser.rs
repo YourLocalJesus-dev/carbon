@@ -17,6 +17,8 @@ mod side_tabs;
 mod signing_in;
 mod starting;
 mod library;
+#[cfg(windows)]
+mod tasks;
 use crate::tabs::Library;
 mod suggesting;
 mod tab_menu;
@@ -319,6 +321,8 @@ struct Browser {
     private_note: Option<PrivateNote>,
     /// What an empty tab shows otherwise. None while no such tab is in front.
     start_page: Option<StartPage>,
+    #[cfg(windows)]
+    tasks: Option<tasks::Manager>,
     library: Option<library::Page>,
     full_screen_note: FullScreenNote,
 
@@ -569,6 +573,10 @@ impl Browser {
         let requested_at = Instant::now();
         let mut pages = settings.start_pages.iter().filter(|_| is_first).cloned();
         let first = start.url.clone().or_else(|| pages.next());
+        #[cfg(windows)]
+        let show_tasks = !options.is_hidden() && first.as_ref().is_some_and(tasks::is_address);
+        #[cfg(windows)]
+        let first = first.filter(|_| !show_tasks);
         let has_address = start.url.is_some();
         let mut reopened = start.reopened;
         if is_first && let Some(file) = &options.reopen {
@@ -613,6 +621,8 @@ impl Browser {
             id,
             private_note: is_private.then(|| PrivateNote::new(context_of_note)),
             start_page: None,
+            #[cfg(windows)]
+            tasks: None,
             library: None,
             full_screen_note: FullScreenNote::new(context_of_full_screen_note),
             shortcuts: extensions.shortcuts(),
@@ -683,6 +693,10 @@ impl Browser {
         browser.arrange_tabs();
         // Those of downloads from before it has opened are no news.
         browser.show_new_downloads(false);
+        #[cfg(windows)]
+        if show_tasks {
+            browser.open_tasks();
+        }
         if let Some(saved) = start.saved {
             browser.open_saved(saved);
         }
@@ -744,6 +758,10 @@ impl Browser {
     /// Brings the window up to date with what the pages have done, and with what is new in what all
     /// windows share.
     fn update(&mut self, changes: &Changes) {
+        #[cfg(windows)]
+        if self.tasks.is_some() {
+            self.update_tasks();
+        }
         if self.window.set_text_size(self.shared.text_size.get()) {
             self.scale_changed();
         }
@@ -769,6 +787,8 @@ impl Browser {
                 Cmd::Fullscreen => self.tabs.set_fullscreen(!self.tabs.is_fullscreen.get()),
                 Cmd::ToggleBar => self.toggle_bar(),
                 Cmd::History => self.open_history_menu(),
+                #[cfg(windows)]
+                Cmd::Tasks => self.open_tasks(),
                 Cmd::Settings => self.open_library(Library::Settings),
                 Cmd::Bookmarks => self.open_library(Library::Bookmarks),
                 Cmd::LibraryHistory => self.open_library(Library::History),
@@ -1465,6 +1485,13 @@ impl Browser {
     }
 
     fn open_typed(&mut self, in_new_tab: bool) {
+        #[cfg(windows)]
+        if self.address.text().trim().trim_end_matches('/').eq_ignore_ascii_case(tasks::ADDRESS) {
+            self.close_suggestions();
+            self.focus_address(false);
+            self.show_address();
+            return self.open_tasks();
+        }
         for page in [Library::History, Library::Downloads, Library::Settings, Library::Bookmarks] {
             if self.address.text().trim().trim_end_matches('/').eq_ignore_ascii_case(page.address()) {
                 return self.open_library(page);
@@ -2145,6 +2172,8 @@ impl Browser {
         let last = self.tabs.count().saturating_sub(1);
         match &event.logical_key {
             Key::Named(key) => match (key, modifiers) {
+                #[cfg(windows)]
+                (NamedKey::Escape, ModifiersState::SHIFT) => self.open_tasks(),
                 // The address bar has its own steps for it.
                 (NamedKey::Escape, _) if self.suggestions.is_some() => return false,
                 (NamedKey::Escape, _) => {
@@ -2632,6 +2661,10 @@ impl App {
     fn open_link(&mut self, event_loop: &ActiveEventLoop, url: Option<Url>) {
         if let Some(window) = self.current() {
             window.tabs.note_use();
+            #[cfg(windows)]
+            if url.as_ref().is_some_and(tasks::is_address) {
+                return window.open_tasks();
+            }
             window.tabs.open(url, true);
             window.come_to_front(event_loop);
         }
