@@ -71,6 +71,22 @@ The queue test opens three copies of a watch link by middle-clicking a bookmark 
 
 Windows process counters cover Carbon and its Carbon/WebView2 descendants. The scripts sample every two seconds for at least 16 seconds, average private working set and private commit in MiB and report CPU time as a percentage of one logical core. CPU deltas cover only processes present in consecutive samples. A short live clip does not establish HD or long-form video performance.
 
+### Preview 9 local Windows results
+
+The comparison used the previous local Windows executable and the optimized Preview 9 development build on the same PC. The three-link test kept a local page visible. The other tests used the same muted 320-pixel-wide YouTube clip. The table shows medians for three successful playback runs per build, plus the range across two queue runs per build. CPU is a percentage of one logical core.
+
+| Scenario | Private RAM, previous → Preview 9 | Private commit, previous → Preview 9 | CPU, previous → Preview 9 |
+|---|---:|---:|---:|
+| Three background video links | 737–881 → 153 MiB | 1,005–1,145 → 341 MiB | 6.79–74.54% → 0.19–0.77% |
+| Playing in front | 654 → 668 MiB | 886 → 896 MiB | 24.60% → 5.27% |
+| Paused behind Settings | 271 → 229 MiB | 758 → 669 MiB | 1.56% → 0.84% |
+
+The largest difference came from delaying work. Task Manager showed all three links as unloaded until selection, and the selected video opened. With the five-minute timer on the same Preview 9 build the three links loaded immediately, averaging 776 MiB private RAM, 1,033 MiB commit and 17.34% CPU in one run.
+
+Foreground RAM rose about 14 MiB. Playback CPU varied widely (5.95–59.46% on the previous build and 3.53–10.16% on Preview 9), so these measurements cannot establish a general playback speedup. Paused private RAM ranged from 200–271 MiB previously and 228–232 MiB on Preview 9. All three successful Preview 9 runs restored the same paused player and position, then recorded 20.8–22.1 seconds of continued playback while hidden. One earlier Preview 9 attempt failed to establish decoded playback within the probe window. Its cause is unknown and it is excluded from the medians.
+
+The separate nine-tab local test (`webview_memory.py` with its shortened timer) went from 267 to 247 MiB private RAM, 754 to 502 MiB committed and 15 to 9 processes. Idle CPU was 1.04% of one logical core over 12 seconds. Reloaded pages recovered their scroll position. The unsent draft and session storage survived. Settings persistence, Servo bookmark navigation and deferred WebView2 startup pages also passed.
+
 ## Preview 8 checks on Windows
 
 Open `carbon://settings` with Ctrl+, and `carbon://bookmarks` with Ctrl+Shift+O. Both pages use the same native drawing code as History and Downloads. Ctrl+F searches the current page. Use Page Up and Page Down for more results. The Bookmarks page covers the bar and other bookmarks, including nested folders. Select **Edit** to change a bookmark. The page offers Undo when available.

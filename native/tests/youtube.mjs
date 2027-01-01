@@ -73,7 +73,16 @@ try {
   if (mode === 'background') {
     if (hiddenSeconds < 18) throw Error('Background playback stalled after ' + hiddenSeconds)
     console.log('PASS background playback', hiddenSeconds.toFixed(1), 's')
-  } else if (!passed) throw Error('No decoded video progress')
+  } else if (!passed) {
+    const status = await evaluate(10001, `(() => {
+      if (location.hostname !== 'www.youtube.com') return 'redirected'
+      const video = document.querySelector('#movie_player video')
+      return {hidden: document.hidden, player: !!video, ready: video?.readyState,
+        network: video?.networkState, time: video?.currentTime, error: video?.error?.code,
+        errorScreen: !!document.querySelector('.ytp-error, #error-screen')}
+    })()`)
+    throw Error('No decoded video progress: ' + JSON.stringify(status))
+  }
   if (mode === 'pause') {
     const paused = await evaluate(10000, `(() => {
       const v = document.querySelector('#movie_player video')
