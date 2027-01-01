@@ -24,6 +24,7 @@ def measure(pid, phase):
         $seconds = 0
         $timer = [Diagnostics.Stopwatch]::StartNew()
         $samples = @()
+        $commit = @()
         do {
             $rows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name LIKE 'carbon-native%' OR Name LIKE 'msedgewebview2%'")
             $ids = @(ROOT_PID)
@@ -44,12 +45,14 @@ def measure(pid, phase):
             if (!$previous.Count) { $timer.Restart() }
             $previous = $now
             $samples += ($group | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+            $commit += ($group | Measure-Object PrivateBytes -Sum).Sum / 1MB
             if ($timer.Elapsed.TotalSeconds -ge 16) { break }
             Start-Sleep -Seconds 2
         } while ($true)
         $elapsed = $timer.Elapsed.TotalSeconds
         @{cpu = [math]::Round(100 * $seconds / $elapsed, 2)
           privateMiB = [math]::Round(($samples | Measure-Object -Average).Average, 1)
+          commitMiB = [math]::Round(($commit | Measure-Object -Average).Average, 1)
           samples = $samples.Count
           duration = [math]::Round($elapsed, 1)} | ConvertTo-Json -Compress
     """.replace("ROOT_PID", str(pid))

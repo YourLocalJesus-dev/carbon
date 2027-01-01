@@ -1,5 +1,4 @@
 """Windows integration check for the modeless native task manager."""
-import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -7,9 +6,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 
-from window_fixture import user, window
+from window_fixture import rows, user, wait_for, window
 
 
 class LocalPage(BaseHTTPRequestHandler):
@@ -21,24 +19,6 @@ class LocalPage(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
-
-
-def wait_for(condition):
-    for _ in range(60):
-        if condition():
-            return
-        time.sleep(.25)
-    raise AssertionError("Task manager failed to update")
-
-
-def rows(control):
-    lines = []
-    for i in range(user.SendMessageW(control, 0x18B, 0, 0)):  # LB_GETCOUNT
-        length = user.SendMessageW(control, 0x18A, i, 0)
-        text = ctypes.create_unicode_buffer(max(1024, length + 1))
-        user.SendMessageW(control, 0x189, i, text)
-        lines.append(text.value)
-    return lines
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \

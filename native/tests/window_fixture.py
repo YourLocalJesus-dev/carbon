@@ -57,3 +57,21 @@ def select_tab(handle, number, count):
     width = min(220, (rect.right / scale - 56) / count)
     assert width >= 44, "Test window is too narrow to show every tab"
     click(handle, round((8 + (number - .5) * width) * scale), round(18 * scale))
+
+
+def wait_for(condition):
+    for _ in range(60):
+        if condition():
+            return
+        time.sleep(.25)
+    raise AssertionError("Task manager failed to update")
+
+
+def rows(control):
+    lines = []
+    for i in range(user.SendMessageW(control, 0x18B, 0, 0)):  # LB_GETCOUNT
+        length = user.SendMessageW(control, 0x18A, i, 0)
+        text = create_unicode_buffer(max(1024, length + 1))
+        user.SendMessageW(control, 0x189, i, text)
+        lines.append(text.value)
+    return lines

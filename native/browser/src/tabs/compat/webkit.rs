@@ -119,7 +119,7 @@ impl Page {
                 })
                 .with_new_window_req_handler(self.on(|page, url: String| {
                     if page.visible.get() {
-                        page.state.popup.replace(Url::parse(&url).ok().filter(is_web));
+                        page.state.popup.replace(Url::parse(&url).ok().filter(is_web).map(|url| (url, true)));
                         page.state.changed();
                     }
                 }))

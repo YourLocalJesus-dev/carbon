@@ -629,6 +629,15 @@ impl Tabs {
                 return None;
             }
         }
+        // Queue background watch links without a controller, player or network traffic.
+        // Explicit sleep settings and Servo keep their existing loading behavior.
+        if !activate && self.count() != 0 && self.adaptive_rest.get()
+            && let Some(link) = url.as_ref()
+            && compat::matches(link) && compat::youtube_player(link)
+        {
+            self.open_later(link.clone(), String::new());
+            return None;
+        }
         let page = url.clone().or_else(|| self.extensions.new_tab_page());
         let compatibility = page.as_ref().filter(|url| compat::matches(url))
             .and_then(|url| compat::Page::start(&self.window, url));

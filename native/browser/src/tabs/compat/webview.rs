@@ -453,10 +453,13 @@ impl Page {
                         if user.as_bool() && p.visible.get() {
                             let mut raw = PWSTR::null();
                             a.Uri(&mut raw)?;
+                            // Ctrl-click queues a link in the background. Ctrl+Shift opens it now.
+                            let background = GetKeyState(0x11) < 0 && GetKeyState(0x10) >= 0;
                             p.state.popup.replace(
                                 Url::parse(&take_pwstr(raw))
                                     .ok()
-                                    .filter(|u| matches!(u.scheme(), "http" | "https")),
+                                    .filter(is_web)
+                                    .map(|url| (url, !background)),
                             );
                             p.state.changed();
                         }

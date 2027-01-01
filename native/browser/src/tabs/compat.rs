@@ -161,7 +161,8 @@ struct State {
     started: Cell<bool>,
     full: Cell<Option<bool>>,
     action: Cell<Option<BrowserCommand>>,
-    popup: RefCell<Option<Url>>,
+    // URL and whether the new tab should take focus.
+    popup: RefCell<Option<(Url, bool)>>,
     /// Asking the web view each time costs a call for every movement of the mouse.
     can_go: Cell<(bool, bool)>,
     found: Answer,
@@ -490,8 +491,8 @@ impl Tabs {
         if let Some(full) = full {
             self.set_fullscreen(full);
         }
-        if let Some(url) = popup {
-            self.open(Some(url), true);
+        if let Some((url, activate)) = popup {
+            self.open(Some(url), activate);
         }
         action
     }
