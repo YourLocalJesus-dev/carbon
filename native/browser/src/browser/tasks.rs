@@ -10,7 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 pub(super) const ADDRESS: &str = "carbon://task-manager";
 
 pub(super) fn is_address(url: &url::Url) -> bool {
-    url.as_str().trim_end_matches('/').eq_ignore_ascii_case(ADDRESS)
+    url.as_str()
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case(ADDRESS)
 }
 
 type Tabs = Vec<(TabId, String)>;

@@ -64,6 +64,15 @@ fn sample(pid: u32) -> Option<Sample> {
     })
 }
 
+// Windows returns a fixed UTF-16 buffer for every process on the machine.
+// Compare the two ASCII filenames directly, without allocating a String per process.
+fn image_matches(image: &[u16], name: &[u8]) -> bool {
+    image.get(name.len()) == Some(&0)
+        && image.iter().zip(name).all(|(&wide, ascii)| {
+            u8::try_from(wide).is_ok_and(|byte| byte.eq_ignore_ascii_case(ascii))
+        })
+}
+
 fn children() -> HashMap<u32, Vec<(u32, &'static str)>> {
     let mut tree = HashMap::<_, Vec<_>>::new();
     // SAFETY: check and close the snapshot, initialize the entry size before use.
@@ -76,15 +85,9 @@ fn children() -> HashMap<u32, Vec<(u32, &'static str)>> {
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         let mut more = Process32FirstW(snapshot, &mut entry);
         while more != 0 {
-            let end = entry
-                .szExeFile
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(entry.szExeFile.len());
-            let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-            let label = if name.eq_ignore_ascii_case("msedgewebview2.exe") {
+            let label = if image_matches(&entry.szExeFile, b"msedgewebview2.exe") {
                 Some("WebView2")
-            } else if name.eq_ignore_ascii_case("carbon-native.exe") {
+            } else if image_matches(&entry.szExeFile, b"carbon-native.exe") {
                 Some("Carbon child")
             } else {
                 None
@@ -164,6 +167,19 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_image_names() {
+        let matches = |file: &str| {
+            image_matches(
+                &file.encode_utf16().collect::<Vec<_>>(),
+                b"carbon-native.exe",
+            )
+        };
+        assert!(matches("Carbon-NATIVE.exe\0unused"));
+        assert!(!matches("carbon-native.exe.bak\0"));
+        assert!(!matches("carbon-native\0"));
+        assert!(!matches("\u{163}arbon-native.exe\0"));
+    }
     #[test]
     fn cpu_units_and_resets() {
         let start = Instant::now();

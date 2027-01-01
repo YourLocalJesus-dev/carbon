@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from window_fixture import select_tab, window
+from window_fixture import rows, select_tab, user, wait_for, window
 
 CLIP = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 PROBE = Path(__file__).with_name("youtube.mjs")
@@ -62,6 +62,19 @@ def measure(pid, phase):
     return json.loads(report)
 
 
+def check_player_tab(proc, exe, env, expected):
+    subprocess.run([exe, "carbon://task-manager"], env=env, check=True, timeout=20)
+    manager = window(proc, "Task manager -")
+    tabs = user.GetDlgItem(manager, 101)
+    try:
+        listing = rows(tabs)
+        print("YouTube tab", listing, flush=True)
+        assert len(listing) == 2 and expected in listing[0] and "Active" in listing[1]
+    finally:
+        user.PostMessageW(manager, 0x10, 0, 0)
+        wait_for(lambda: not user.IsWindow(manager))
+
+
 def run(exe, folder):
     env = {**os.environ, "LOCALAPPDATA": folder, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS":
            "--remote-debugging-port=0 --remote-debugging-address=127.0.0.1"}
@@ -88,8 +101,21 @@ def run(exe, folder):
         handle = window(proc, "Settings -")
         time.sleep(20)
         measure(proc.pid, "Paused in background")
+        verify = "--verify" in sys.argv
+        if verify:
+            check_player_tab(proc, exe, env, "Resting")
         select_tab(handle, 1, 2)
         subprocess.run(["node", PROBE, "10", "resume"], env=env, check=True, timeout=65)
+        if verify:
+            # No play() calls during this interval. Check the media clock even if the
+            # browser stops drawing hidden frames.
+            player = subprocess.Popen(["node", PROBE, "24", "background"], env=env,
+                                      stdout=subprocess.PIPE, text=True)
+            select_tab(handle, 2, 2)
+            log, _ = player.communicate(timeout=60)
+            assert player.returncode == 0, log
+            print(log.strip().splitlines()[-1], flush=True)
+            check_player_tab(proc, exe, env, "Background")
     finally:
         for child in (player, proc):
             if child and child.poll() is None:

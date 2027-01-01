@@ -42,18 +42,26 @@ try {
     v.muted = true
     // Loop before the player can choose another video or return to the home feed.
     if (v.currentTime > 14) v.currentTime = 1
-    if (v.paused) v.play().catch(()=>{})
-    return {time:v.currentTime, width:v.videoWidth, state:v.readyState, error:v.error?.code,
+    if (v.paused && ${mode !== 'background'}) v.play().catch(()=>{})
+    return {hidden:document.hidden, paused:v.paused, time:v.currentTime, width:v.videoWidth, state:v.readyState, error:v.error?.code,
       frames:v.getVideoPlaybackQuality().totalVideoFrames}
   })()`
   let first
   let passed = false
+  let hiddenSeconds = 0
+  let previous
   for (let id=1; id<=Number(process.argv[2]); id++) {
     await wait(1000)
     const sample = await evaluate(id, expression)
     if (!sample) continue
     console.log(JSON.stringify(sample))
     if (sample.error) throw Error('Video error ' + sample.error)
+    if (mode === 'background') {
+      if (sample.paused) throw Error('Video paused while in background')
+      if (previous?.hidden && sample.hidden) hiddenSeconds += Math.max(0, sample.time - previous.time)
+      previous = sample
+      continue
+    }
     if (sample.width && sample.state >= 2) {
       if (!first || first.time > sample.time) first = sample
       if (!passed && sample.time > first.time+3 && sample.frames > first.frames) {
@@ -62,7 +70,10 @@ try {
       }
     }
   }
-  if (!passed) throw Error('No decoded video progress')
+  if (mode === 'background') {
+    if (hiddenSeconds < 18) throw Error('Background playback stalled after ' + hiddenSeconds)
+    console.log('PASS background playback', hiddenSeconds.toFixed(1), 's')
+  } else if (!passed) throw Error('No decoded video progress')
   if (mode === 'pause') {
     const paused = await evaluate(10000, `(() => {
       const v = document.querySelector('#movie_player video')
