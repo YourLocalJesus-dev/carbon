@@ -679,6 +679,9 @@ impl Page {
     }
     /// Stops a hidden page's scripts and timers. WebView2 refuses while it plays something.
     pub(super) fn suspend(self: &Rc<Self>) {
+        if self.visible.get() || self.state.loading.get() {
+            return;
+        }
         let Some(web) = self.web().and_then(|w| w.cast::<ICoreWebView2_3>().ok()) else {
             return;
         };

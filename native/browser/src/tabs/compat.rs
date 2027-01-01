@@ -77,6 +77,13 @@ pub(super) fn matches(url: &Url) -> bool {
     ENABLED.with(Cell::get) && is_web(url) && !PREFER_SERVO.get()
 }
 
+/// Only the watch page itself. Music, embeds and live control rooms stay on the ordinary schedule.
+pub(super) fn youtube_player(url: &Url) -> bool {
+    cfg!(windows)
+        && matches!(url.host_str(), Some("www.youtube.com" | "youtube.com" | "m.youtube.com"))
+        && (url.path() == "/watch" || url.path().starts_with("/shorts/"))
+}
+
 /// A script that says where the page is scrolled to, or null if closing its web view would lose
 /// something. What a site stores for one tab ends with the web view.
 fn may_close() -> String {
@@ -307,13 +314,27 @@ impl Tabs {
             }
             // One that plays something or would lose what was typed is asked again later.
             let tried = p.state.tried_to_rest.get();
-            let delay = if adaptive && tried.is_none() && warm != Some(left_at) {
+            // An idle player can keep scripts and video buffers around even with just two tabs.
+            // Ask once on the automatic setting, then return to the normal retry interval.
+            let video = tab.url.as_ref().filter(|url| youtube_player(url));
+            let delay = if self.adaptive_rest.get() && video.is_some() && tried.is_none() {
+                sleep_after.min(Duration::from_secs(12))
+            } else if adaptive && tried.is_none() && warm != Some(left_at) {
                 sleep_after.min(Duration::from_secs(first_check))
             } else { sleep_after };
             let mut due = tried.map_or(left_at, |tried| tried.max(left_at)) + delay;
             if due <= now {
                 p.state.tried_to_rest.set(Some(now));
-                p.rest();
+                if let Some(url) = video {
+                    // Never discard a watch page. Restoring a URL loses playback position.
+                    p.script_with_initiator(
+                        include_str!("compat/paused_video.js"),
+                        Some(&p.state.may_rest),
+                        Some(url.clone()),
+                    );
+                } else {
+                    p.rest();
+                }
                 due = now + sleep_after;
             }
             next = Some(next.map_or(due, |next| next.min(due)));
@@ -353,11 +374,13 @@ impl Tabs {
             }
             let p = view.clone();
             let state = &p.state;
-            if let Some(answer) = state.may_rest.take()
+            if let Some((answer, player)) = state.may_rest.take_with_initiator()
                 && tab.left_at.is_some()
                 && !tab.is_lively && index != self.active.get()
                 && state.tried_to_rest.get().is_some_and(|tried| Some(tried) >= tab.left_at)
-                && !tab.is_loading
+                && !tab.is_loading && !state.loading.get()
+                // Only a positive reply from the same watch page allows suspension.
+                && (player.is_none() || (answer == "true" && p.source() == player))
             {
                 if answer.starts_with('[') {
                     p.discard(&answer);
