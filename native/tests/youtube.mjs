@@ -1,4 +1,5 @@
-// Attach only to the disposable WebView2 profile created by browser.ps1.
+// Attach only to the disposable WebView2 profile created by the test runner.
+const mode = process.argv[3]
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {once} from 'node:events'
@@ -20,6 +21,20 @@ if (!target) throw Error('No YouTube WebView2 tab')
 const socket = new WebSocket(target.webSocketDebuggerUrl)
 try {
   await once(socket, 'open', {signal:AbortSignal.timeout(10000)})
+  async function evaluate(id, expression) {
+    const result = once(socket,'message',{signal:AbortSignal.timeout(10000)})
+    socket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true}}))
+    const [event] = await result
+    return JSON.parse(event.data).result?.result?.value
+  }
+  if (mode === 'resume') {
+    const kept = await evaluate(0, `(() => {
+      const v = document.querySelector('#movie_player video')
+      return v && v.paused && Math.abs(v.currentTime - v.carbonTestPause) < 0.5
+    })()`)
+    if (!kept) throw Error('Lost video or paused playback position')
+    console.log('PASS paused position preserved')
+  }
   const expression = `(() => {
     if (location.hostname !== 'www.youtube.com' || new URLSearchParams(location.search).get('v') !== 'jNQXAC9IVRw') return null
     const v = document.querySelector('#movie_player video')
@@ -35,10 +50,7 @@ try {
   let passed = false
   for (let id=1; id<=Number(process.argv[2]); id++) {
     await wait(1000)
-    const result = once(socket,'message',{signal:AbortSignal.timeout(10000)})
-    socket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true}}))
-    const [event] = await result
-    const sample = JSON.parse(event.data).result?.result?.value
+    const sample = await evaluate(id, expression)
     if (!sample) continue
     console.log(JSON.stringify(sample))
     if (sample.error) throw Error('Video error ' + sample.error)
@@ -51,6 +63,15 @@ try {
     }
   }
   if (!passed) throw Error('No decoded video progress')
+  if (mode === 'pause') {
+    const paused = await evaluate(10000, `(() => {
+      const v = document.querySelector('#movie_player video')
+      v.pause()
+      v.carbonTestPause = v.currentTime
+      return v.paused
+    })()`)
+    if (!paused) throw Error('Could not pause video')
+  }
 } finally {
   socket.close()
 }
