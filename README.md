@@ -4,9 +4,17 @@ Carbon Native is the only supported build in this repository. It is a browser wi
 
 The [Rust workspace](native/browser/) is included in this repository. Building Carbon does not clone another browser. See the [source and license notices](docs/notices/SOURCE.txt).
 
-## Preview 8 for Windows
+## Preview 9 for Windows
 
-Build the Windows version below and open **Open Carbon Native.cmd**. Run **dist/native/Installer.exe** if you also want it installed. Check the setup version for **0.1.0-preview.8**. Preview 7 does not include the new Settings and Bookmarks pages.
+This is a development build. [Build from source](#build-from-source), then double-click **Open Carbon Native.cmd**. The Preview 8 installer does not include Task Manager.
+
+Press **Shift+Esc**, choose **Task manager** from the browser menu or enter `carbon://task-manager`. The window shows this browser window’s tabs and a separate list of Carbon and WebView2 processes. Select a tab and choose **Switch to tab** or **Close tab**. Save unfinished work before closing a tab.
+
+CPU is measured per logical core, so a process can exceed 100%. Private RAM is memory currently resident for that process alone. Commit also includes private memory that may be offloaded. Shared renderers mean one process can serve multiple tabs. A dash indicates an unavailable reading. The counters stop sampling when you minimize or close Task Manager.
+
+With **Settings → Background tabs → Automatic**, a YouTube watch link opened in the background with WebView2 waits for selection before loading. Carbon checks a hidden watch page after 12 seconds and asks WebView2 to suspend an idle player in place. Playing video, picture-in-picture and active media streams skip this early suspension. Choose an explicit timer or **Never** to opt out of early checks and queueing. See the [Windows tests](native/README.md#preview-9-checks-on-windows).
+
+## Native pages
 
 | Shortcut | Page | What to do |
 |---|---|---|

@@ -52,6 +52,25 @@ The last test needs xdotool, and Xvfb or Xwayland. It opens local pages in an X 
 
 `native/tests/smoke.py` tries a finished build on any of the three systems in about a minute.
 
+## Preview 9 checks on Windows
+
+Run these in PowerShell from the repository root with a release build, Python and Node.js 22 or newer. Each browser test uses a temporary profile. Leave the window visible and at its default size. The YouTube tests require a working internet connection. Close other heavy apps and let the compiler finish before comparing runs.
+
+```powershell
+$exe = ".local/target/release/carbon-native.exe"
+python -B native/tests/tasks.py $exe
+node native/tests/paused_video.mjs
+python -B native/tests/youtube_perf.py $exe --verify
+python -B native/tests/youtube_queue.py $exe --eager
+python -B native/tests/youtube_queue.py $exe
+```
+
+The task manager test opens a local page and Settings, reads native process counters, switches tabs and closes the selected tab. The video test loops a short muted clip, measures playback and a paused background tab separately, then checks that the same player resumes at its previous position. The probe disconnects during the pause. The `--verify` option also checks the tab states in Task Manager and measures continued background playback without restarting the player. Omit that option to measure an older build.
+
+The queue test opens three copies of a watch link by middle-clicking a bookmark while a local page stays in front. Compare the five-minute timer (`--eager`) with Automatic (default). Use `--baseline` on an older build without Task Manager. The test checks that selecting the first link opens the video.
+
+Windows process counters cover Carbon and its Carbon/WebView2 descendants. The scripts sample every two seconds for at least 16 seconds, average private working set and private commit in MiB and report CPU time as a percentage of one logical core. CPU deltas cover only processes present in consecutive samples. A short live clip does not establish HD or long-form video performance.
+
 ## Preview 8 checks on Windows
 
 Open `carbon://settings` with Ctrl+, and `carbon://bookmarks` with Ctrl+Shift+O. Both pages use the same native drawing code as History and Downloads. Ctrl+F searches the current page. Use Page Up and Page Down for more results. The Bookmarks page covers the bar and other bookmarks, including nested folders. Select **Edit** to change a bookmark. The page offers Undo when available.
